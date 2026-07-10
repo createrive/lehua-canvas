@@ -277,16 +277,10 @@ const MODEL_PLAZA_NAMES: Record<string, string> = {
     "cy-img1-gpt-image-2": "gpt-image-2",
     "cy-img2-gpt-image-2-4k": "gpt-image-2-4k",
 };
-const MODEL_API_NAMES: Record<string, string> = Object.fromEntries(Object.entries(MODEL_PLAZA_NAMES).map(([apiName, friendly]) => [friendly, apiName]));
 
 export function modelOptionName(value: string) {
     const model = decodeChannelModel(value)?.model || value;
     return MODEL_PLAZA_NAMES[model.toLowerCase()] || model;
-}
-
-/** Reverse of {@link modelOptionName}: the value actually sent as the API `model` field. */
-export function apiModelName(model: string) {
-    return MODEL_API_NAMES[model.trim().toLowerCase()] || model;
 }
 
 export function normalizeChannelModelName(value: string) {

@@ -1,6 +1,6 @@
 import axios from "axios";
 
-import { apiModelName, buildApiUrl, resolveModelRequestConfig, type AiConfig, type ModelChannel } from "@/stores/use-config-store";
+import { buildApiUrl, resolveModelRequestConfig, type AiConfig, type ModelChannel } from "@/stores/use-config-store";
 import { nanoid } from "nanoid";
 import { dataUrlToFile } from "@/lib/image-utils";
 import { buildImageReferencePromptText } from "@/lib/image-reference-prompt";
@@ -200,10 +200,16 @@ function resolveImageDataUrl(item: Record<string, unknown>) {
     if (typeof item.b64_json === "string" && item.b64_json) {
         return `data:image/png;base64,${item.b64_json}`;
     }
-    if (typeof item.url === "string" && item.url) {
-        return item.url;
+    if (typeof item.url === "string" && /^(https?:|data:)/i.test(item.url.trim())) {
+        return item.url.trim();
     }
     return null;
+}
+
+/** The upstream sometimes returns an error sentence in `data[].url`; surface it instead of a generic message. */
+function imagePayloadMessage(payload: ImageApiResponse) {
+    const raw = payload.data?.map((item) => item.url).find((url) => typeof url === "string" && url.trim() && !/^(https?:|data:)/i.test(url.trim()));
+    return typeof raw === "string" ? raw.trim() : "";
 }
 
 function imageItemsFromPayload(payload: ImageApiResponse) {
@@ -306,7 +312,10 @@ async function pollImageTask(config: AiConfig, kind: ImageTaskKind, taskId: stri
             return contentImage ? [contentImage] : images;
         }
         const status = (response.data.status || "").toLowerCase();
-        if (["failed", "error", "cancelled", "canceled"].includes(status)) throw new Error(response.data.error?.message || response.data.msg || "图片生成失败");
+        const upstreamMessage = imagePayloadMessage(response.data);
+        if (["failed", "error", "cancelled", "canceled"].includes(status) || upstreamMessage) {
+            throw new Error(response.data.error?.message || response.data.msg || upstreamMessage || "图片生成失败");
+        }
         if (["completed", "succeeded", "success"].includes(status)) {
             const contentImage = shouldFetchTaskContentImage(config) ? await fetchTaskContentImage(config, taskId, options) : null;
             if (contentImage) return [contentImage];
@@ -372,7 +381,7 @@ function buildEditFormData({
     maskFile?: File;
 }) {
     const formData = new FormData();
-    formData.set("model", apiModelName(requestConfig.model));
+    formData.set("model", requestConfig.model);
     formData.set("prompt", withSystemPrompt(requestConfig, requestPrompt));
     formData.set("n", String(isGptImage24kModel(requestConfig) ? 1 : n));
     if (useAsyncTask) {
@@ -815,7 +824,7 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
         const response = await axios.post<ImageApiResponse>(
             aiApiUrl(requestConfig, "/images/generations"),
             {
-                model: apiModelName(requestConfig.model),
+                model: requestConfig.model,
                 prompt: withSystemPrompt(requestConfig, prompt),
                 n: use4kFields ? 1 : n,
                 ...(use4kFields
