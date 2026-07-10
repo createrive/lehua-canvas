@@ -395,9 +395,10 @@ function buildEditFormData({
         formData.set("response_format", "b64_json");
     }
     if (isGptImage24kModel(requestConfig)) {
-        if (requestSize) formData.set("aspect_ratio", requestSize);
+        // The /images/edits endpoint honors `size` (OpenAI-style ratio), NOT `aspect_ratio`
+        // — sending aspect_ratio here is ignored and the edit always comes back 16:9.
+        if (requestSize) formData.set("size", requestSize);
         formData.set("output_resolution", "4K");
-        formData.set("image_size", "4K");
     } else {
         if (!isGptImage2Model(requestConfig)) formData.set("output_format", IMAGE_OUTPUT_FORMAT);
         if (quality) formData.set("quality", quality);
