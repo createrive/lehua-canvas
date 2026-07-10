@@ -264,7 +264,11 @@ function isGptImage2Model(config: AiConfig) {
 }
 
 function shouldFetchTaskContentImage(config: AiConfig) {
-    return isGptImage2Model(config) && !isGptImage24kModel(config);
+    // Both gpt-image-2 and gpt-image-2-4k expose the finished image over the HTTPS
+    // /content endpoint. The 4K model's data[].url points to a plain-HTTP host on a
+    // non-standard port that the browser (mixed content) and the CF proxy (403) cannot
+    // reach, so we must download via /content there too.
+    return isGptImage2Model(config);
 }
 
 function imageTaskMaxAttempts(config: AiConfig) {
