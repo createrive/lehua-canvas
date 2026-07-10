@@ -273,15 +273,32 @@ export function decodeChannelModel(value: string) {
     return { channelId: value.slice(0, index), model: value.slice(index + CHANNEL_MODEL_SEPARATOR.length) };
 }
 
+const MODEL_PLAZA_NAMES: Record<string, string> = {
+    "cy-img1-gpt-image-2": "gpt-image-2",
+    "cy-img2-gpt-image-2-4k": "gpt-image-2-4k",
+};
+const MODEL_API_NAMES: Record<string, string> = Object.fromEntries(Object.entries(MODEL_PLAZA_NAMES).map(([apiName, friendly]) => [friendly, apiName]));
+
 export function modelOptionName(value: string) {
-    return decodeChannelModel(value)?.model || value;
+    const model = decodeChannelModel(value)?.model || value;
+    return MODEL_PLAZA_NAMES[model.toLowerCase()] || model;
+}
+
+/** Reverse of {@link modelOptionName}: the value actually sent as the API `model` field. */
+export function apiModelName(model: string) {
+    return MODEL_API_NAMES[model.trim().toLowerCase()] || model;
+}
+
+export function normalizeChannelModelName(value: string) {
+    return modelOptionName(value).trim();
 }
 
 export function modelOptionLabel(config: AiConfig, value: string) {
     const decoded = decodeChannelModel(value);
     if (!decoded) return value;
     const channel = config.channels.find((item) => item.id === decoded.channelId);
-    return channel ? `${decoded.model}（${channel.name}）` : decoded.model;
+    const model = modelOptionName(value);
+    return channel ? `${model}（${channel.name}）` : model;
 }
 
 export function modelOptionsFromChannels(channels: ModelChannel[]) {
@@ -292,17 +309,18 @@ export function normalizeModelOptionValue(value: string | undefined, channels: M
     const model = (value || "").trim();
     if (!model) return "";
     const decoded = decodeChannelModel(model);
+    const normalizedModel = modelOptionName(model);
     if (decoded) {
         const channel = channels.find((item) => item.id === decoded.channelId);
-        return channel && channel.models.includes(decoded.model) ? model : "";
+        return channel && channel.models.includes(normalizedModel) ? encodeChannelModel(channel.id, normalizedModel) : "";
     }
-    const channel = channels.find((item) => item.models.includes(model)) || channels[0];
-    return channel && channel.models.includes(model) ? encodeChannelModel(channel.id, model) : model;
+    const channel = channels.find((item) => item.models.includes(normalizedModel)) || channels[0];
+    return channel && channel.models.includes(normalizedModel) ? encodeChannelModel(channel.id, normalizedModel) : normalizedModel;
 }
 
 export function resolveModelChannel(config: AiConfig, value: string) {
     const decoded = decodeChannelModel(value);
-    const model = decoded?.model || value;
+    const model = modelOptionName(value);
     const matched = decoded ? config.channels.find((channel) => channel.id === decoded.channelId) : config.channels.find((channel) => channel.models.includes(model));
     return matched || config.channels[0] || createModelChannel({ id: "default", name: "默认渠道", baseUrl: config.baseUrl, apiKey: config.apiKey, apiFormat: config.apiFormat, models: config.models.map(modelOptionName) });
 }
@@ -359,7 +377,7 @@ function normalizeApiFormat(apiFormat: unknown): ApiCallFormat {
 }
 
 function uniqueRawModels(models: string[]) {
-    return Array.from(new Set((models || []).map((model) => modelOptionName(model).trim()).filter(Boolean)));
+    return Array.from(new Set((models || []).map(normalizeChannelModelName).filter(Boolean)));
 }
 
 function uniqueModelOptions(models: string[]) {

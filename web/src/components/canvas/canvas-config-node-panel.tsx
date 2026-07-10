@@ -17,7 +17,7 @@ type CanvasConfigNodePanelProps = {
     isRunning: boolean;
     inputSummary: { textCount: number; imageCount: number; videoCount: number; audioCount: number };
     onConfigChange: (nodeId: string, patch: Partial<CanvasNodeMetadata>) => void;
-    onGenerate: (nodeId: string) => void;
+    onGenerate: (nodeId: string, config: AiConfig) => void;
     onStop: (nodeId: string) => void;
     onComposerToggle: () => void;
 };
@@ -115,7 +115,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                 danger={isRunning}
                 disabled={!isRunning && !canGenerate}
                 onMouseDown={(event) => event.stopPropagation()}
-                onClick={() => (isRunning ? onStop(node.id) : onGenerate(node.id))}
+                onClick={() => (isRunning ? onStop(node.id) : onGenerate(node.id, config))}
             >
                 <span className="inline-flex items-center gap-1.5">
                     {isRunning ? (

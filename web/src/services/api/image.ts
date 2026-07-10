@@ -1,6 +1,6 @@
 import axios from "axios";
 
-import { buildApiUrl, resolveModelRequestConfig, type AiConfig, type ModelChannel } from "@/stores/use-config-store";
+import { apiModelName, buildApiUrl, resolveModelRequestConfig, type AiConfig, type ModelChannel } from "@/stores/use-config-store";
 import { nanoid } from "nanoid";
 import { dataUrlToFile } from "@/lib/image-utils";
 import { buildImageReferencePromptText } from "@/lib/image-reference-prompt";
@@ -68,6 +68,10 @@ type ResponseStreamState = { buffer: string; text: string; payload?: ResponseApi
 
 type ImageApiResponse = {
     data?: Array<Record<string, unknown>>;
+    id?: string;
+    status?: string;
+    progress?: string;
+    object?: string;
     error?: { message?: string };
     code?: number;
     msg?: string;
@@ -91,6 +95,7 @@ type GeminiPayload = {
 };
 type GeminiStreamState = { buffer: string; text: string; toolCalls: ResponseToolCall[]; error?: string };
 type RequestOptions = { signal?: AbortSignal };
+type ImageTaskKind = "generations" | "edits";
 
 const QUALITY_BASE: Record<string, number> = {
     low: 1024,
@@ -111,6 +116,17 @@ const IMAGE_MAX_PIXELS = 8294400;
 const IMAGE_MAX_EDGE = 3840;
 const IMAGE_MAX_RATIO = 3;
 const IMAGE_OUTPUT_FORMAT = "png";
+const IMAGE_RATIO_OPTIONS = [
+    { value: "1:1", width: 1, height: 1 },
+    { value: "3:2", width: 3, height: 2 },
+    { value: "2:3", width: 2, height: 3 },
+    { value: "4:3", width: 4, height: 3 },
+    { value: "3:4", width: 3, height: 4 },
+    { value: "16:9", width: 16, height: 9 },
+    { value: "9:16", width: 9, height: 16 },
+    { value: "5:4", width: 5, height: 4 },
+    { value: "4:5", width: 4, height: 5 },
+];
 
 function normalizeQuality(quality: string) {
     const value = quality.trim().toLowerCase();
@@ -190,21 +206,193 @@ function resolveImageDataUrl(item: Record<string, unknown>) {
     return null;
 }
 
+function imageItemsFromPayload(payload: ImageApiResponse) {
+    return (
+        payload.data
+            ?.map(resolveImageDataUrl)
+            .filter((value): value is string => Boolean(value))
+            .map((dataUrl) => ({ id: nanoid(), dataUrl })) || []
+    );
+}
+
 function parseImagePayload(payload: ImageApiResponse) {
     if (typeof payload.code === "number" && payload.code !== 0) {
         throw new Error(payload.msg || "请求失败");
     }
-    const images =
-        payload.data
-            ?.map(resolveImageDataUrl)
-            .filter((value): value is string => Boolean(value))
-            .map((dataUrl) => ({ id: nanoid(), dataUrl })) || [];
+    const images = imageItemsFromPayload(payload);
 
     if (images.length === 0) {
         throw new Error("接口没有返回图片");
     }
 
     return images;
+}
+
+function shouldUseAsyncImageTask(config: AiConfig) {
+    const baseUrl = config.baseUrl.toLowerCase();
+    const model = (config.model || config.imageModel || "").toLowerCase();
+    return baseUrl.includes("cangyuansuanli.cn") || model.includes("gpt-image-2");
+}
+
+function resolveImageQualityForRequest(config: AiConfig, quality: string | undefined) {
+    const model = (config.model || config.imageModel || "").toLowerCase();
+    if (model.includes("gpt-image-2")) return undefined;
+    return quality;
+}
+
+function asyncRequestSize(config: AiConfig, quality: string | undefined) {
+    const size = config.size.trim();
+    const model = (config.model || config.imageModel || "").toLowerCase();
+    if (model.includes("gpt-image-2")) {
+        return normalizeModelRatioSize(size);
+    }
+    return resolveRequestSize(quality, config.size);
+}
+
+function isGptImage24kModel(config: AiConfig) {
+    return (config.model || config.imageModel || "").toLowerCase().includes("gpt-image-2-4k");
+}
+
+function isGptImage2Model(config: AiConfig) {
+    return (config.model || config.imageModel || "").toLowerCase().includes("gpt-image-2");
+}
+
+function shouldFetchTaskContentImage(config: AiConfig) {
+    return isGptImage2Model(config) && !isGptImage24kModel(config);
+}
+
+function imageTaskMaxAttempts(config: AiConfig) {
+    return isGptImage24kModel(config) ? 360 : 120;
+}
+
+function normalizeModelRatioSize(size: string) {
+    const value = size.trim().toLowerCase();
+    if (!value || value === "auto") return undefined;
+    if (IMAGE_RATIO_OPTIONS.some((item) => item.value === value)) return value;
+    const dimensions = parseImageDimensions(value);
+    if (!dimensions) return value;
+    const ratio = dimensions.width / dimensions.height;
+    return IMAGE_RATIO_OPTIONS.reduce((best, item) => {
+        const distance = Math.abs(item.width / item.height - ratio);
+        return distance < best.distance ? { value: item.value, distance } : best;
+    }, { value: "1:1", distance: Number.POSITIVE_INFINITY }).value;
+}
+
+async function parseImageOrPollTask(payload: ImageApiResponse, config: AiConfig, kind: ImageTaskKind, options?: RequestOptions) {
+    if (typeof payload.code === "number" && payload.code !== 0) throw new Error(payload.msg || "璇锋眰澶辫触");
+    const images = imageItemsFromPayload(payload);
+    if (images.length) {
+        const contentImage = shouldFetchTaskContentImage(config) && payload.id ? await fetchTaskContentImage(config, payload.id, options) : null;
+        return contentImage ? [contentImage] : images;
+    }
+    if (!payload.id) throw new Error(payload.error?.message || payload.msg || "鎺ュ彛娌℃湁杩斿洖鍥剧墖");
+    return pollImageTask(config, kind, payload.id, options);
+}
+
+async function pollImageTask(config: AiConfig, kind: ImageTaskKind, taskId: string, options?: RequestOptions) {
+    const url = aiApiUrl(config, `/images/${kind}/${taskId}`);
+    const maxAttempts = imageTaskMaxAttempts(config);
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+        if (options?.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        const response = await axios.get<ImageApiResponse>(url, {
+            headers: { ...aiHeaders(config), "Cache-Control": "no-cache", Pragma: "no-cache" },
+            params: { _t: Date.now() },
+            signal: options?.signal,
+        });
+        if (typeof response.data.code === "number" && response.data.code !== 0) throw new Error(response.data.msg || "任务查询失败");
+        const images = imageItemsFromPayload(response.data);
+        if (images.length) {
+            const contentImage = shouldFetchTaskContentImage(config) ? await fetchTaskContentImage(config, taskId, options) : null;
+            return contentImage ? [contentImage] : images;
+        }
+        const status = (response.data.status || "").toLowerCase();
+        if (["failed", "error", "cancelled", "canceled"].includes(status)) throw new Error(response.data.error?.message || response.data.msg || "图片生成失败");
+        if (["completed", "succeeded", "success"].includes(status)) {
+            const contentImage = shouldFetchTaskContentImage(config) ? await fetchTaskContentImage(config, taskId, options) : null;
+            if (contentImage) return [contentImage];
+            if (isGptImage24kModel(config)) throw new Error("图片任务已完成，但接口没有返回图片 URL");
+        }
+        await wait(2000, options?.signal);
+    }
+    throw new Error("图片生成超时，请稍后重试");
+}
+
+async function fetchTaskContentImage(config: AiConfig, taskId: string, options?: RequestOptions) {
+    try {
+        const response = await axios.get<Blob>(aiApiUrl(config, `/images/${taskId}/content`), { headers: aiHeaders(config), responseType: "blob", signal: options?.signal });
+        return { id: nanoid(), dataUrl: await blobToDataUrl(response.data) };
+    } catch {
+        return null;
+    }
+}
+
+function wait(ms: number, signal?: AbortSignal) {
+    return new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) return reject(new DOMException("Aborted", "AbortError"));
+        const timer = window.setTimeout(resolve, ms);
+        signal?.addEventListener(
+            "abort",
+            () => {
+                window.clearTimeout(timer);
+                reject(new DOMException("Aborted", "AbortError"));
+            },
+            { once: true },
+        );
+    });
+}
+
+function blobToDataUrl(blob: Blob) {
+    return new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("读取图片失败"));
+        reader.readAsDataURL(blob);
+    });
+}
+
+function buildEditFormData({
+    requestConfig,
+    requestPrompt,
+    n,
+    quality,
+    requestSize,
+    useAsyncTask,
+    files,
+    imageFieldName,
+    maskFile,
+}: {
+    requestConfig: AiConfig;
+    requestPrompt: string;
+    n: number;
+    quality: string | undefined;
+    requestSize: string | undefined;
+    useAsyncTask: boolean;
+    files: File[];
+    imageFieldName: string;
+    maskFile?: File;
+}) {
+    const formData = new FormData();
+    formData.set("model", apiModelName(requestConfig.model));
+    formData.set("prompt", withSystemPrompt(requestConfig, requestPrompt));
+    formData.set("n", String(isGptImage24kModel(requestConfig) ? 1 : n));
+    if (useAsyncTask) {
+        formData.set("async", "true");
+        formData.set("stream", "false");
+    } else {
+        formData.set("response_format", "b64_json");
+    }
+    if (isGptImage24kModel(requestConfig)) {
+        if (requestSize) formData.set("aspect_ratio", requestSize);
+        formData.set("output_resolution", "4K");
+        formData.set("image_size", "4K");
+    } else {
+        if (!isGptImage2Model(requestConfig)) formData.set("output_format", IMAGE_OUTPUT_FORMAT);
+        if (quality) formData.set("quality", quality);
+        if (requestSize) formData.set("size", requestSize);
+    }
+    files.forEach((file) => formData.append(imageFieldName, file));
+    if (maskFile) formData.set("mask", maskFile);
+    return formData;
 }
 
 function readAxiosError(error: unknown, fallback: string) {
@@ -216,7 +404,6 @@ function readAxiosError(error: unknown, fallback: string) {
     if (error instanceof DOMException && error.name === "AbortError") return "请求已取消";
     return error instanceof Error ? error.message : fallback;
 }
-
 function readStatusError(status: number | undefined, fallback: string) {
     if (status === 401 || status === 403) return "鉴权失败，请检查 API Key、套餐权限或模型权限";
     if (status === 429) return "请求被限流或额度不足，请稍后重试";
@@ -619,26 +806,29 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
             throw new Error(readAxiosError(error, "请求失败"));
         }
     }
-    const quality = normalizeQuality(config.quality);
-    const requestSize = resolveRequestSize(quality, config.size);
+    const quality = resolveImageQualityForRequest(requestConfig, normalizeQuality(config.quality));
+    const useAsyncTask = shouldUseAsyncImageTask(requestConfig);
+    const requestSize = useAsyncTask ? asyncRequestSize(requestConfig, quality) : resolveRequestSize(quality, config.size);
+    const useGptImage2Fields = isGptImage2Model(requestConfig);
+    const use4kFields = isGptImage24kModel(requestConfig);
     try {
         const response = await axios.post<ImageApiResponse>(
             aiApiUrl(requestConfig, "/images/generations"),
             {
-                model: requestConfig.model,
+                model: apiModelName(requestConfig.model),
                 prompt: withSystemPrompt(requestConfig, prompt),
-                n,
-                ...(quality ? { quality } : {}),
-                ...(requestSize ? { size: requestSize } : {}),
-                response_format: "b64_json",
-                output_format: IMAGE_OUTPUT_FORMAT,
+                n: use4kFields ? 1 : n,
+                ...(use4kFields
+                    ? { ...(requestSize ? { aspect_ratio: requestSize } : {}), output_resolution: "4K", image_size: "4K" }
+                    : { ...(quality ? { quality } : {}), ...(requestSize ? { size: requestSize } : {}), ...(!useGptImage2Fields ? { output_format: IMAGE_OUTPUT_FORMAT } : {}) }),
+                ...(useAsyncTask ? { async: true, stream: false, ...(!useGptImage2Fields ? { output_compression: 100 } : {}) } : { response_format: "b64_json" }),
             },
             {
                 headers: aiHeaders(requestConfig, "application/json"),
                 signal: options?.signal,
             },
         );
-        const images = parseImagePayload(response.data);
+        const images = useAsyncTask ? await parseImageOrPollTask(response.data, requestConfig, "generations", options) : parseImagePayload(response.data);
         return images;
     } catch (error) {
         throw new Error(readAxiosError(error, "请求失败"));
@@ -657,27 +847,20 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
             throw new Error(readAxiosError(error, "请求失败"));
         }
     }
-    const quality = normalizeQuality(config.quality);
-    const requestSize = resolveRequestSize(quality, config.size);
-    const formData = new FormData();
-    formData.set("model", requestConfig.model);
-    formData.set("prompt", withSystemPrompt(requestConfig, requestPrompt));
-    formData.set("n", String(n));
-    formData.set("response_format", "b64_json");
-    formData.set("output_format", IMAGE_OUTPUT_FORMAT);
-    if (quality) {
-        formData.set("quality", quality);
-    }
-    if (requestSize) {
-        formData.set("size", requestSize);
-    }
+    const quality = resolveImageQualityForRequest(requestConfig, normalizeQuality(config.quality));
+    const useAsyncTask = shouldUseAsyncImageTask(requestConfig);
+    const requestSize = useAsyncTask ? asyncRequestSize(requestConfig, quality) : resolveRequestSize(quality, config.size);
     const files = await Promise.all(references.map(async (image) => dataUrlToFile({ ...image, dataUrl: await imageToDataUrl(image) })));
-    files.forEach((file) => formData.append("image", file));
-    if (mask) formData.set("mask", dataUrlToFile(mask));
+    const maskFile = mask ? dataUrlToFile(mask) : undefined;
+    const imageFieldName = files.length > 1 ? "image[]" : "image";
 
     try {
-        const response = await axios.post<ImageApiResponse>(aiApiUrl(requestConfig, "/images/edits"), formData, { headers: aiHeaders(requestConfig), signal: options?.signal });
-        const images = parseImagePayload(response.data);
+        const response = await axios.post<ImageApiResponse>(
+            aiApiUrl(requestConfig, "/images/edits"),
+            buildEditFormData({ requestConfig, requestPrompt, n, quality, requestSize, useAsyncTask, files, imageFieldName, maskFile }),
+            { headers: aiHeaders(requestConfig), signal: options?.signal },
+        );
+        const images = useAsyncTask ? await parseImageOrPollTask(response.data, requestConfig, "edits", options) : parseImagePayload(response.data);
         return images;
     } catch (error) {
         throw new Error(readAxiosError(error, "请求失败"));

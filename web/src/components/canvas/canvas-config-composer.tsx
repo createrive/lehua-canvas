@@ -120,6 +120,7 @@ export function CanvasConfigComposer({ value, inputs, onChange, onClose }: Canva
                 </div>
                 <Button size="small" type="text" className="!h-7 !w-7 !min-w-7 !p-0" icon={<X className="size-3.5" />} onClick={onClose} />
             </div>
+            {inputs.length ? <ConfigReferenceTray inputs={inputs} theme={theme} onSelect={insertReference} /> : null}
             <div className="relative rounded-xl border" style={{ background: theme.node.fill, borderColor: theme.node.stroke }}>
                 {!value.trim() ? <div className="pointer-events-none absolute left-3 top-2 text-sm leading-7" style={{ color: theme.node.placeholder }}>输入提示词，按 @ 引用连接的图片或文本</div> : null}
                 <div
@@ -127,7 +128,7 @@ export function CanvasConfigComposer({ value, inputs, onChange, onClose }: Canva
                     contentEditable
                     suppressContentEditableWarning
                     className="thin-scrollbar min-h-28 w-full overflow-y-auto whitespace-pre-wrap break-words px-3 py-2 text-sm leading-7 outline-none"
-                    style={{ color: theme.node.text }}
+                    style={{ color: theme.node.text, caretColor: theme.node.text, cursor: "text" }}
                     onInput={() => {
                         if (!composingRef.current) syncFromEditor();
                     }}
@@ -179,6 +180,30 @@ export function CanvasConfigComposer({ value, inputs, onChange, onClose }: Canva
 
 }
 
+function ConfigReferenceTray({ inputs, theme, onSelect }: { inputs: NodeGenerationInput[]; theme: (typeof canvasThemes)[keyof typeof canvasThemes]; onSelect: (input: NodeGenerationInput) => void }) {
+    return (
+        <div className="mb-2 flex max-w-full gap-2 overflow-x-auto px-0.5 pb-1">
+            {inputs.map((input) => (
+                <button
+                    key={input.nodeId}
+                    type="button"
+                    className="group flex min-w-[58px] shrink-0 flex-col items-center gap-1 rounded-xl border px-1.5 py-1.5 text-[10px] leading-none shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+                    style={{ background: `${theme.toolbar.panel}cc`, borderColor: theme.toolbar.border, color: theme.node.text }}
+                    title={`插入 ${resourceLabel(input, inputs)}`}
+                    onMouseDown={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        onSelect(input);
+                    }}
+                >
+                    <ResourcePreview input={input} size="large" />
+                    <span className="max-w-16 truncate rounded-md px-1 py-0.5 font-semibold text-[#2f80ff] transition group-hover:bg-[#2f80ff]/12">@{resourceLabel(input, inputs)}</span>
+                </button>
+            ))}
+        </div>
+    );
+}
+
 function MentionMenu({ inputs, allInputs, activeIndex, theme, onSelect }: { inputs: NodeGenerationInput[]; allInputs: NodeGenerationInput[]; activeIndex: number; theme: (typeof canvasThemes)[keyof typeof canvasThemes]; onSelect: (input: NodeGenerationInput) => void }) {
     const selectedRef = useRef(false);
     const activeItemRef = useRef<HTMLButtonElement | null>(null);
@@ -219,12 +244,13 @@ function MentionMenu({ inputs, allInputs, activeIndex, theme, onSelect }: { inpu
     );
 }
 
-function ResourcePreview({ input }: { input: NodeGenerationInput }) {
-    if (input.type === "image" && input.image) return <img src={input.image.dataUrl} alt="" className="size-9 rounded-md object-cover" />;
-    if (input.type === "video" && input.video) return <video src={input.video.url} className="size-9 rounded-md bg-black object-cover" muted preload="metadata" />;
+function ResourcePreview({ input, size = "normal" }: { input: NodeGenerationInput; size?: "normal" | "large" }) {
+    const sizeClass = size === "large" ? "size-11 rounded-xl" : "size-9 rounded-md";
+    if (input.type === "image" && input.image) return <img src={input.image.dataUrl} alt="" className={`${sizeClass} object-cover ring-1 ring-white/10`} />;
+    if (input.type === "video" && input.video) return <video src={input.video.url} className={`${sizeClass} bg-black object-cover ring-1 ring-white/10`} muted preload="metadata" />;
     const Icon = input.type === "audio" ? Music2 : input.type === "video" ? Video : input.type === "image" ? ImageIcon : FileText;
     return (
-        <span className="grid size-9 shrink-0 place-items-center rounded-md bg-black/10">
+        <span className={`grid ${sizeClass} shrink-0 place-items-center bg-black/10 ring-1 ring-white/10`}>
             <Icon className="size-4" />
         </span>
     );

@@ -19,23 +19,24 @@ type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "onChange" | "val
     onSubmit?: () => void;
     containerClassName?: string;
     highlightLabels?: boolean;
+    showReferenceTray?: boolean;
 };
 
-export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Props>(function CanvasResourceMentionTextarea({ value, references, onChange, onSubmit, onKeyDown, className, containerClassName, style, highlightLabels = true, ...props }, forwardedRef) {
+export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Props>(function CanvasResourceMentionTextarea({ value, references, onChange, onSubmit, onKeyDown, className, containerClassName, style, highlightLabels = true, showReferenceTray = false, ...props }, forwardedRef) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     const overlayRef = useRef<HTMLDivElement | null>(null);
     const [mention, setMention] = useState<MentionState | null>(null);
     const [activeIndex, setActiveIndex] = useState(0);
     const [hasSelection, setHasSelection] = useState(false);
+    const activeReferences = useMemo(() => references.filter((item) => item.active), [references]);
     const candidates = useMemo(() => {
         if (!mention) return [];
         const query = mention.query.trim().toLowerCase();
-        const activeReferences = references.filter((item) => item.active);
         if (!query) return activeReferences;
         return activeReferences.filter((item) => `${item.label} ${item.title} ${item.kind} ${item.text || ""}`.toLowerCase().includes(query));
-    }, [mention, references]);
-    const activeLabels = useMemo(() => (highlightLabels ? Array.from(new Set(references.filter((item) => item.active).map((item) => item.label))).sort((a, b) => b.length - a.length) : []), [highlightLabels, references]);
+    }, [activeReferences, mention]);
+    const activeLabels = useMemo(() => (highlightLabels ? Array.from(new Set(references.filter((item) => item.active).flatMap((item) => [`@${item.label}`, item.label]))).sort((a, b) => b.length - a.length) : []), [highlightLabels, references]);
 
     const updateValue = (next: string, selectionStart?: number) => {
         onChange(next);
@@ -66,10 +67,21 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         if (!mention) return;
         const textarea = textareaRef.current;
         const end = textarea?.selectionStart ?? value.length;
-        const insertText = `${reference.label} `;
+        const insertText = `@${reference.label} `;
         const next = `${value.slice(0, mention.start)}${insertText}${value.slice(end)}`;
         closeMention();
         updateValue(next, mention.start + insertText.length);
+    };
+
+    const insertReferenceAtCursor = (reference: CanvasResourceReference) => {
+        const textarea = textareaRef.current;
+        const start = textarea?.selectionStart ?? value.length;
+        const end = textarea?.selectionEnd ?? start;
+        const prefix = start > 0 && !/\s$/.test(value.slice(0, start)) ? " " : "";
+        const insertText = `${prefix}@${reference.label} `;
+        const next = `${value.slice(0, start)}${insertText}${value.slice(end)}`;
+        closeMention();
+        updateValue(next, start + insertText.length);
     };
 
     const syncOverlayScroll = () => {
@@ -88,14 +100,17 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         ...(style || {}),
         color: showOverlay ? "transparent" : style?.color,
         caretColor: style?.color || theme.node.text,
+        cursor: "text",
         ...(showOverlay ? { background: "transparent", backgroundColor: "transparent" } : {}),
     } as CSSProperties;
     const menu = mention && candidates.length && textareaRef.current ? <MentionMenu textarea={textareaRef.current} references={candidates} activeIndex={Math.min(activeIndex, candidates.length - 1)} theme={theme} onSelect={insertReference} /> : null;
 
     return (
-        <div className={`relative h-full w-full ${containerClassName || ""}`}>
+        <div className={`relative flex h-full w-full flex-col ${containerClassName || ""}`}>
+            {showReferenceTray && activeReferences.length ? <ReferenceTray references={activeReferences} theme={theme} onSelect={insertReferenceAtCursor} /> : null}
+            <div className="relative min-h-0 flex-1">
             {showOverlay ? (
-                <div ref={overlayRef} className={`${className || ""} pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words`} style={{ ...style, color: theme.node.text }}>
+                <div ref={overlayRef} className={`${className || ""} pointer-events-none absolute inset-0 z-0 overflow-hidden whitespace-pre-wrap break-words`} style={{ ...style, color: theme.node.text }}>
                     <MentionHighlightText value={value || props.placeholder?.toString() || ""} labels={activeLabels} placeholder={!value} />
                 </div>
             ) : null}
@@ -107,7 +122,7 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
                     else if (forwardedRef) forwardedRef.current = node;
                 }}
                 value={value}
-                className={className}
+                className={`${className || ""} relative z-10`}
                 style={mergedStyle}
                 onChange={(event) => {
                     const next = event.target.value;
@@ -170,10 +185,35 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
                     props.onBlur?.(event);
                 }}
             />
+            </div>
             {menu}
         </div>
     );
 });
+
+function ReferenceTray({ references, theme, onSelect }: { references: CanvasResourceReference[]; theme: (typeof canvasThemes)[keyof typeof canvasThemes]; onSelect: (reference: CanvasResourceReference) => void }) {
+    return (
+        <div className="mb-2 flex max-w-full gap-2 overflow-x-auto px-0.5 pb-1">
+            {references.map((reference) => (
+                <button
+                    key={reference.id}
+                    type="button"
+                    className="group flex min-w-[58px] shrink-0 flex-col items-center gap-1 rounded-xl border px-1.5 py-1.5 text-[10px] leading-none shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+                    style={{ background: `${theme.toolbar.panel}cc`, borderColor: theme.toolbar.border, color: theme.node.text }}
+                    title={`插入 ${reference.label}`}
+                    onPointerDown={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        onSelect(reference);
+                    }}
+                >
+                    <ReferencePreview reference={reference} size="large" />
+                    <span className="max-w-16 truncate rounded-md px-1 py-0.5 font-semibold text-[#2f80ff] transition group-hover:bg-[#2f80ff]/12">@{reference.label}</span>
+                </button>
+            ))}
+        </div>
+    );
+}
 
 function MentionHighlightText({ value, labels, placeholder }: { value: string; labels: string[]; placeholder: boolean }) {
     if (placeholder) return <span className="opacity-45">{value}</span>;
@@ -183,7 +223,7 @@ function MentionHighlightText({ value, labels, placeholder }: { value: string; l
         <>
             {value.split(pattern).map((part, index) =>
                 labels.includes(part) ? (
-                    <span key={`${part}-${index}`} className="rounded-md bg-[#2f80ff]/16 px-1 py-0.5 font-medium text-[#2f80ff] ring-1 ring-[#2f80ff]/24">
+                    <span key={`${part}-${index}`} className="rounded-[4px] bg-[#2f80ff]/16 text-[#2f80ff] outline outline-1 outline-[#2f80ff]/20">
                         {part}
                     </span>
                 ) : (
@@ -252,12 +292,13 @@ function MentionMenu({ textarea, references, activeIndex, theme, onSelect }: { t
     );
 }
 
-function ReferencePreview({ reference }: { reference: CanvasResourceReference }) {
-    if (reference.kind === "image" && reference.previewUrl) return <img src={reference.previewUrl} alt="" className="size-9 rounded-md object-cover" />;
-    if (reference.kind === "video" && reference.previewUrl) return <video src={reference.previewUrl} className="size-9 rounded-md bg-black object-cover" muted preload="metadata" />;
+function ReferencePreview({ reference, size = "normal" }: { reference: CanvasResourceReference; size?: "normal" | "large" }) {
+    const sizeClass = size === "large" ? "size-11 rounded-xl" : "size-9 rounded-md";
+    if (reference.kind === "image" && reference.previewUrl) return <img src={reference.previewUrl} alt="" className={`${sizeClass} object-cover ring-1 ring-white/10`} />;
+    if (reference.kind === "video" && reference.previewUrl) return <video src={reference.previewUrl} className={`${sizeClass} bg-black object-cover ring-1 ring-white/10`} muted preload="metadata" />;
     const Icon = reference.kind === "audio" ? Music2 : reference.kind === "video" ? Video : reference.kind === "image" ? ImageIcon : FileText;
     return (
-        <span className="grid size-9 shrink-0 place-items-center rounded-md bg-black/10">
+        <span className={`grid ${sizeClass} shrink-0 place-items-center bg-black/10 ring-1 ring-white/10`}>
             <Icon className="size-4" />
         </span>
     );

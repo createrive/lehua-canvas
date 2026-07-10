@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { App } from "antd";
 
 import { createModelChannel, useConfigStore } from "@/stores/use-config-store";
+import { fetchPrompts } from "@/services/api/prompts";
 
 export function ClientRootInit({ children }: { children: ReactNode }) {
     const { message } = App.useApp();
@@ -43,6 +44,17 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
         openConfigDialog(false);
         message.success("已导入本地直连配置");
     }, [config.channels, message, openConfigDialog, updateConfig]);
+
+    useEffect(() => {
+        const warmPrompts = () => void fetchPrompts({ pageSize: 1 }).catch(() => {});
+        const idleWindow = window as unknown as { requestIdleCallback?: Window["requestIdleCallback"]; cancelIdleCallback?: Window["cancelIdleCallback"] };
+        if (idleWindow.requestIdleCallback) {
+            const id = idleWindow.requestIdleCallback(warmPrompts, { timeout: 3000 });
+            return () => idleWindow.cancelIdleCallback?.(id);
+        }
+        const id = globalThis.setTimeout(warmPrompts, 1500);
+        return () => globalThis.clearTimeout(id);
+    }, []);
 
     return <>{children}</>;
 }

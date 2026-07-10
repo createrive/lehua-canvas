@@ -58,5 +58,11 @@ export function dataUrlToFile(image: ReferenceImage) {
     for (let index = 0; index < binary.length; index += 1) {
         bytes[index] = binary.charCodeAt(index);
     }
-    return new File([bytes], image.name || "reference.png", { type: mimeType });
+    return new File([bytes], imageFileName(image.name, mimeType), { type: mimeType });
+}
+
+function imageFileName(name: string | undefined, mimeType: string) {
+    const extension = mimeType.includes("jpeg") || mimeType.includes("jpg") ? "jpg" : mimeType.includes("webp") ? "webp" : mimeType.includes("gif") ? "gif" : "png";
+    const baseName = (name || "reference").replace(/\.[a-z0-9]+$/i, "") || "reference";
+    return `${baseName}.${extension}`;
 }

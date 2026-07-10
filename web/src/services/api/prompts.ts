@@ -33,8 +33,8 @@ const awesomeGpt4oImagePromptsBase = "https://raw.githubusercontent.com/ImgEdify
 const youMindGptImage2RawBase = "https://raw.githubusercontent.com/YouMind-OpenLab/awesome-gpt-image-2/main";
 const youMindNanoBananaProRawBase = "https://raw.githubusercontent.com/YouMind-OpenLab/awesome-nano-banana-pro-prompts/main";
 const davidWuGptImage2RawBase = "https://raw.githubusercontent.com/davidwuw0811-boop/awesome-gpt-image2-prompts/main";
-const cacheTtlMs = 1000 * 60 * 60;
-const promptCacheKey = "third-party-prompts";
+const cacheTtlMs = 1000 * 60 * 60 * 24;
+const promptCacheKey = "third-party-prompts-v2";
 const promptCacheStore = localforage.createInstance({ name: "infinite-canvas", storeName: "prompt_cache" });
 
 const categories: PromptCategory[] = [
@@ -46,6 +46,7 @@ const categories: PromptCategory[] = [
 ];
 
 let loadingPrompts: Promise<Prompt[]> | null = null;
+let memoryPrompts: Prompt[] | null = null;
 
 export async function fetchPrompts({ keyword = "", tag = [], category = ALL_PROMPTS_OPTION, page = 1, pageSize = 20 }: { keyword?: string; tag?: string[]; category?: string; page?: number; pageSize?: number } = {}) {
     const items = await getPrompts();
@@ -64,12 +65,28 @@ export async function fetchPrompts({ keyword = "", tag = [], category = ALL_PROM
 }
 
 async function getPrompts() {
+    if (memoryPrompts?.length) return memoryPrompts;
     const cached = await promptCacheStore.getItem<{ items?: Prompt[]; fetchedAt?: number }>(promptCacheKey);
-    if (cached?.items?.length && cached.fetchedAt && Date.now() - cached.fetchedAt < cacheTtlMs) return cached.items;
+    if (cached?.items?.length) {
+        memoryPrompts = cached.items;
+        if (!cached.fetchedAt || Date.now() - cached.fetchedAt >= cacheTtlMs) void refreshPrompts().catch(() => {});
+        return memoryPrompts;
+    }
+    return refreshPrompts();
+}
+
+function refreshPrompts() {
     if (loadingPrompts) return loadingPrompts;
-    loadingPrompts = loadPrompts().finally(() => {
-        loadingPrompts = null;
-    });
+    loadingPrompts = loadPrompts()
+        .then(async (items) => {
+            if (!items.length) throw new Error("提示词源暂时不可用");
+            memoryPrompts = items;
+            await promptCacheStore.setItem(promptCacheKey, { items, fetchedAt: Date.now() });
+            return items;
+        })
+        .finally(() => {
+            loadingPrompts = null;
+        });
     return loadingPrompts;
 }
 
@@ -84,9 +101,7 @@ async function loadPrompts() {
             }
         }),
     );
-    const items = settled.flat();
-    await promptCacheStore.setItem(promptCacheKey, { items, fetchedAt: Date.now() });
-    return items;
+    return settled.flat();
 }
 
 function filterPrompts(items: Prompt[], options: { keyword: string; category: string; tags: string[] }) {
@@ -159,9 +174,27 @@ function defaultPrompt(id: string, title: string, prompt: string, coverUrl: stri
 }
 
 async function fetchText(baseUrl: string, file: string) {
-    const response = await fetch(`${baseUrl}/${file}`, { cache: "no-store" });
-    if (!response.ok) throw new Error(`${file} 拉取失败`);
-    return response.text();
+    const target = `${baseUrl}/${file}`;
+    const urls = import.meta.env.DEV ? [target] : [`/api/prompt-source?url=${encodeURIComponent(target)}`, target];
+    for (const url of urls) {
+        try {
+            const response = await fetchWithTimeout(url);
+            if (response.ok) return response.text();
+        } catch {
+            // Try the direct source when the edge proxy is unavailable.
+        }
+    }
+    throw new Error(`${file} 拉取失败`);
+}
+
+async function fetchWithTimeout(url: string) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 10_000);
+    try {
+        return await fetch(url, { cache: "default", signal: controller.signal });
+    } finally {
+        window.clearTimeout(timer);
+    }
 }
 
 async function fetchJson<T>(baseUrl: string, file: string) {
@@ -187,13 +220,16 @@ function firstMatch(value: string, pattern: RegExp) {
 }
 
 function extractMarkdownImages(baseUrl: string, markdown: string) {
-    return Array.from(markdown.matchAll(/!\[[^\]]*]\(([^)]+)\)/g), (match) => absoluteImage(baseUrl, match[1])).filter(Boolean);
+    const markdownImages = Array.from(markdown.matchAll(/!\[[^\]]*]\(([^)]+)\)/g), (match) => match[1]);
+    const htmlImages = Array.from(markdown.matchAll(/<img\b[^>]*\bsrc=(["'])(.*?)\1[^>]*>/gi), (match) => match[2]);
+    return Array.from(new Set([...markdownImages, ...htmlImages].map((image) => absoluteImage(baseUrl, image)).filter(Boolean)));
 }
 
 function absoluteImage(baseUrl: string, image: string) {
-    if (!image) return "";
-    if (/^https?:\/\//i.test(image)) return image;
-    return `${baseUrl}/${image.replace(/^\.?\//, "")}`;
+    const normalized = image.trim().replace(/&amp;/g, "&");
+    if (!normalized) return "";
+    if (/^https?:\/\//i.test(normalized)) return normalized;
+    return `${baseUrl}/${normalized.replace(/^\.?\//, "")}`;
 }
 
 function tagsFromCategory(category: string) {

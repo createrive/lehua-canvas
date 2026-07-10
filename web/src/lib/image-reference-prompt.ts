@@ -8,5 +8,17 @@ export function buildImageReferencePromptText(prompt: string, references: Refere
     const text = prompt.trim();
     if (!references.length) return text;
     const labels = references.map((_, index) => imageReferenceLabel(index));
-    return `参考图片编号：${labels.join("、")}。请按这些编号理解提示词中的图片引用。\n\n${text}`;
+    const mentionLabels = labels.map((label) => `@${label}`);
+    return `参考图片编号：${mentionLabels.join("、")}。请按这些编号理解提示词中的图片引用。\n\n${normalizeImageReferenceMentions(text, labels)}`;
+}
+
+function normalizeImageReferenceMentions(text: string, labels: string[]) {
+    return labels
+        .slice()
+        .sort((a, b) => b.length - a.length)
+        .reduce((value, label) => value.replace(new RegExp(`(^|[^@])${escapeRegExp(label)}(?!\\d)`, "g"), `$1@${label}`), text);
+}
+
+function escapeRegExp(value: string) {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
