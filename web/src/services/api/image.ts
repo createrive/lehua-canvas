@@ -2,7 +2,7 @@ import axios from "axios";
 
 import { buildApiUrl, resolveModelRequestConfig, type AiConfig, type ModelChannel } from "@/stores/use-config-store";
 import { nanoid } from "nanoid";
-import { dataUrlToFile } from "@/lib/image-utils";
+import { compressReferenceImage, dataUrlToFile } from "@/lib/image-utils";
 import { buildImageReferencePromptText } from "@/lib/image-reference-prompt";
 import { imageToDataUrl } from "@/services/image-storage";
 import type { ReferenceImage } from "@/types/image";
@@ -256,11 +256,25 @@ function asyncRequestSize(config: AiConfig, quality: string | undefined) {
 }
 
 function isGptImage24kModel(config: AiConfig) {
-    return (config.model || config.imageModel || "").toLowerCase().includes("gpt-image-2-4k");
+    return imageResolutionTier(config) === "4K";
 }
 
 function isGptImage2Model(config: AiConfig) {
     return (config.model || config.imageModel || "").toLowerCase().includes("gpt-image-2");
+}
+
+/**
+ * Resolution tier for the Firefly gpt-image-2 models (…-1k/-2k/-4k). The tier drives
+ * output_resolution/image_size; the plain gpt-image-2 (no tier suffix) returns undefined
+ * and falls back to the OpenAI-style `size` ratio path.
+ */
+function imageResolutionTier(config: AiConfig): "1K" | "2K" | "4K" | undefined {
+    const model = (config.model || config.imageModel || "").toLowerCase();
+    if (!model.includes("gpt-image-2")) return undefined;
+    if (model.includes("4k")) return "4K";
+    if (model.includes("2k")) return "2K";
+    if (model.includes("1k")) return "1K";
+    return undefined;
 }
 
 function shouldFetchTaskContentImage(config: AiConfig) {
@@ -371,7 +385,6 @@ function buildEditFormData({
     requestSize,
     useAsyncTask,
     files,
-    imageFieldName,
     maskFile,
 }: {
     requestConfig: AiConfig;
@@ -381,30 +394,31 @@ function buildEditFormData({
     requestSize: string | undefined;
     useAsyncTask: boolean;
     files: File[];
-    imageFieldName: string;
     maskFile?: File;
 }) {
+    const tier = imageResolutionTier(requestConfig);
     const formData = new FormData();
     formData.set("model", requestConfig.model);
     formData.set("prompt", withSystemPrompt(requestConfig, requestPrompt));
-    formData.set("n", String(isGptImage24kModel(requestConfig) ? 1 : n));
+    formData.set("n", String(tier ? 1 : n));
     if (useAsyncTask) {
         formData.set("async", "true");
         formData.set("stream", "false");
     } else {
         formData.set("response_format", "b64_json");
     }
-    if (isGptImage24kModel(requestConfig)) {
+    if (tier) {
         // The /images/edits endpoint honors `size` (OpenAI-style ratio), NOT `aspect_ratio`
         // — sending aspect_ratio here is ignored and the edit always comes back 16:9.
         if (requestSize) formData.set("size", requestSize);
-        formData.set("output_resolution", "4K");
+        formData.set("output_resolution", tier);
     } else {
         if (!isGptImage2Model(requestConfig)) formData.set("output_format", IMAGE_OUTPUT_FORMAT);
         if (quality) formData.set("quality", quality);
         if (requestSize) formData.set("size", requestSize);
     }
-    files.forEach((file) => formData.append(imageFieldName, file));
+    // Multi-image references repeat the `image` field — the API rejects `image[]`.
+    files.forEach((file) => formData.append("image", file));
     if (maskFile) formData.set("mask", maskFile);
     return formData;
 }
@@ -810,6 +824,34 @@ function parseGeminiImagePayload(payload: GeminiPayload) {
     return images;
 }
 
+/**
+ * Unified image task on POST /images/generations. `imageDataUrls` is empty for text-to-image;
+ * for JSON image-to-image (gpt-image-2-4k) it carries the reference images as data URIs, which
+ * the endpoint honors together with `aspect_ratio` — unlike multipart /edits.
+ */
+async function postImageGenerationTask(requestConfig: AiConfig, prompt: string, imageDataUrls: string[], n: number, options?: RequestOptions) {
+    const quality = resolveImageQualityForRequest(requestConfig, normalizeQuality(requestConfig.quality));
+    const useAsyncTask = shouldUseAsyncImageTask(requestConfig);
+    const requestSize = useAsyncTask ? asyncRequestSize(requestConfig, quality) : resolveRequestSize(quality, requestConfig.size);
+    const useGptImage2Fields = isGptImage2Model(requestConfig);
+    const tier = imageResolutionTier(requestConfig);
+    const response = await axios.post<ImageApiResponse>(
+        aiApiUrl(requestConfig, "/images/generations"),
+        {
+            model: requestConfig.model,
+            prompt: withSystemPrompt(requestConfig, prompt),
+            n: tier ? 1 : n,
+            ...(imageDataUrls.length ? { images: imageDataUrls } : {}),
+            ...(tier
+                ? { ...(requestSize ? { aspect_ratio: requestSize } : {}), output_resolution: tier, image_size: tier }
+                : { ...(quality ? { quality } : {}), ...(requestSize ? { size: requestSize } : {}), ...(!useGptImage2Fields ? { output_format: IMAGE_OUTPUT_FORMAT } : {}) }),
+            ...(useAsyncTask ? { async: true, stream: false, ...(!useGptImage2Fields ? { output_compression: 100 } : {}) } : { response_format: "b64_json" }),
+        },
+        { headers: aiHeaders(requestConfig, "application/json"), signal: options?.signal },
+    );
+    return useAsyncTask ? parseImageOrPollTask(response.data, requestConfig, "generations", options) : parseImagePayload(response.data);
+}
+
 export async function requestGeneration(config: AiConfig, prompt: string, options?: RequestOptions) {
     const requestConfig = resolveModelRequestConfig(config, config.model || config.imageModel);
     const n = Math.max(1, Math.min(15, Math.floor(Math.abs(Number(config.count)) || 1)));
@@ -820,30 +862,8 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
             throw new Error(readAxiosError(error, "请求失败"));
         }
     }
-    const quality = resolveImageQualityForRequest(requestConfig, normalizeQuality(config.quality));
-    const useAsyncTask = shouldUseAsyncImageTask(requestConfig);
-    const requestSize = useAsyncTask ? asyncRequestSize(requestConfig, quality) : resolveRequestSize(quality, config.size);
-    const useGptImage2Fields = isGptImage2Model(requestConfig);
-    const use4kFields = isGptImage24kModel(requestConfig);
     try {
-        const response = await axios.post<ImageApiResponse>(
-            aiApiUrl(requestConfig, "/images/generations"),
-            {
-                model: requestConfig.model,
-                prompt: withSystemPrompt(requestConfig, prompt),
-                n: use4kFields ? 1 : n,
-                ...(use4kFields
-                    ? { ...(requestSize ? { aspect_ratio: requestSize } : {}), output_resolution: "4K", image_size: "4K" }
-                    : { ...(quality ? { quality } : {}), ...(requestSize ? { size: requestSize } : {}), ...(!useGptImage2Fields ? { output_format: IMAGE_OUTPUT_FORMAT } : {}) }),
-                ...(useAsyncTask ? { async: true, stream: false, ...(!useGptImage2Fields ? { output_compression: 100 } : {}) } : { response_format: "b64_json" }),
-            },
-            {
-                headers: aiHeaders(requestConfig, "application/json"),
-                signal: options?.signal,
-            },
-        );
-        const images = useAsyncTask ? await parseImageOrPollTask(response.data, requestConfig, "generations", options) : parseImagePayload(response.data);
-        return images;
+        return await postImageGenerationTask(requestConfig, prompt, [], n, options);
     } catch (error) {
         throw new Error(readAxiosError(error, "请求失败"));
     }
@@ -861,17 +881,21 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
             throw new Error(readAxiosError(error, "请求失败"));
         }
     }
-    const quality = resolveImageQualityForRequest(requestConfig, normalizeQuality(config.quality));
-    const useAsyncTask = shouldUseAsyncImageTask(requestConfig);
-    const requestSize = useAsyncTask ? asyncRequestSize(requestConfig, quality) : resolveRequestSize(quality, config.size);
-    const files = await Promise.all(references.map(async (image) => dataUrlToFile({ ...image, dataUrl: await imageToDataUrl(image) })));
-    const maskFile = mask ? dataUrlToFile(mask) : undefined;
-    const imageFieldName = files.length > 1 ? "image[]" : "image";
-
     try {
+        // Firefly gpt-image-2 (1K/2K/4K) reference edit without a mask → unified JSON /generations
+        // with images[] (honors aspect_ratio, unlike multipart /edits). Masks still use /edits below.
+        if (imageResolutionTier(requestConfig) && !mask) {
+            const imageDataUrls = await Promise.all(references.map(async (image) => compressReferenceImage(await imageToDataUrl(image))));
+            return await postImageGenerationTask(requestConfig, requestPrompt, imageDataUrls, n, options);
+        }
+        const quality = resolveImageQualityForRequest(requestConfig, normalizeQuality(config.quality));
+        const useAsyncTask = shouldUseAsyncImageTask(requestConfig);
+        const requestSize = useAsyncTask ? asyncRequestSize(requestConfig, quality) : resolveRequestSize(quality, config.size);
+        const files = await Promise.all(references.map(async (image) => dataUrlToFile({ ...image, dataUrl: await compressReferenceImage(await imageToDataUrl(image)) })));
+        const maskFile = mask ? dataUrlToFile(mask) : undefined;
         const response = await axios.post<ImageApiResponse>(
             aiApiUrl(requestConfig, "/images/edits"),
-            buildEditFormData({ requestConfig, requestPrompt, n, quality, requestSize, useAsyncTask, files, imageFieldName, maskFile }),
+            buildEditFormData({ requestConfig, requestPrompt, n, quality, requestSize, useAsyncTask, files, maskFile }),
             { headers: aiHeaders(requestConfig), signal: options?.signal },
         );
         const images = useAsyncTask ? await parseImageOrPollTask(response.data, requestConfig, "edits", options) : parseImagePayload(response.data);
