@@ -404,6 +404,8 @@ function buildEditFormData({
     if (useAsyncTask) {
         formData.set("async", "true");
         formData.set("stream", "false");
+        // Match the JSON path: gpt-image-2 async needs response_format=url (2K crashes otherwise).
+        if (isGptImage2Model(requestConfig)) formData.set("response_format", "url");
     } else {
         formData.set("response_format", "b64_json");
     }
@@ -845,7 +847,10 @@ async function postImageGenerationTask(requestConfig: AiConfig, prompt: string, 
             ...(tier
                 ? { ...(requestSize ? { aspect_ratio: requestSize } : {}), output_resolution: tier, image_size: tier }
                 : { ...(quality ? { quality } : {}), ...(requestSize ? { size: requestSize } : {}), ...(!useGptImage2Fields ? { output_format: IMAGE_OUTPUT_FORMAT } : {}) }),
-            ...(useAsyncTask ? { async: true, stream: false, ...(!useGptImage2Fields ? { output_compression: 100 } : {}) } : { response_format: "b64_json" }),
+            // gpt-image-2 async: request `url` explicitly. The 2K tier crashes on the relay's
+            // default (its upstream returns a url but the adapter expects b64_json); `url` fixes
+            // 2K, is harmless for 1K/4K, and yields a proper HTTPS image link.
+            ...(useAsyncTask ? { async: true, stream: false, ...(useGptImage2Fields ? { response_format: "url" } : { output_compression: 100 }) } : { response_format: "b64_json" }),
         },
         { headers: aiHeaders(requestConfig, "application/json"), signal: options?.signal },
     );
