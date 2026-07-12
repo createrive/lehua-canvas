@@ -236,21 +236,17 @@ function parseImagePayload(payload: ImageApiResponse) {
 
 function shouldUseAsyncImageTask(config: AiConfig) {
     const baseUrl = config.baseUrl.toLowerCase();
-    const model = (config.model || config.imageModel || "").toLowerCase();
-    return baseUrl.includes("cangyuansuanli.cn") || model.includes("gpt-image-2");
+    return baseUrl.includes("cangyuansuanli.cn") || isFireflyImageModel(config);
 }
 
 function resolveImageQualityForRequest(config: AiConfig, quality: string | undefined) {
-    const model = (config.model || config.imageModel || "").toLowerCase();
-    if (model.includes("gpt-image-2")) return undefined;
+    if (isFireflyImageModel(config)) return undefined;
     return quality;
 }
 
 function asyncRequestSize(config: AiConfig, quality: string | undefined) {
-    const size = config.size.trim();
-    const model = (config.model || config.imageModel || "").toLowerCase();
-    if (model.includes("gpt-image-2")) {
-        return normalizeModelRatioSize(size);
+    if (isFireflyImageModel(config)) {
+        return normalizeModelRatioSize(config.size);
     }
     return resolveRequestSize(quality, config.size);
 }
@@ -259,18 +255,27 @@ function isGptImage24kModel(config: AiConfig) {
     return imageResolutionTier(config) === "4K";
 }
 
+// Narrow: only gpt-image-2 needs response_format=url (its 2K tier crashes without it). Other
+// Firefly families (nano-banana-*) don't support response_format, so this must stay gpt-image-2 only.
 function isGptImage2Model(config: AiConfig) {
     return (config.model || config.imageModel || "").toLowerCase().includes("gpt-image-2");
 }
 
+// The Adobe Firefly async families on this relay (gpt-image-2-*, nano-banana-*) share the same
+// call convention: async + aspect_ratio + image_size tier, result fetched via the /content endpoint.
+function isFireflyImageModel(config: AiConfig) {
+    const model = (config.model || config.imageModel || "").toLowerCase();
+    return model.includes("gpt-image-2") || model.includes("nano-banana");
+}
+
 /**
- * Resolution tier for the Firefly gpt-image-2 models (…-1k/-2k/-4k). The tier drives
- * output_resolution/image_size; the plain gpt-image-2 (no tier suffix) returns undefined
- * and falls back to the OpenAI-style `size` ratio path.
+ * Resolution tier for the Firefly async models (…-1k/-2k/-4k). The tier drives
+ * output_resolution/image_size; a family without a tier suffix returns undefined and
+ * falls back to the OpenAI-style `size` ratio path.
  */
 function imageResolutionTier(config: AiConfig): "1K" | "2K" | "4K" | undefined {
+    if (!isFireflyImageModel(config)) return undefined;
     const model = (config.model || config.imageModel || "").toLowerCase();
-    if (!model.includes("gpt-image-2")) return undefined;
     if (model.includes("4k")) return "4K";
     if (model.includes("2k")) return "2K";
     if (model.includes("1k")) return "1K";
@@ -278,11 +283,10 @@ function imageResolutionTier(config: AiConfig): "1K" | "2K" | "4K" | undefined {
 }
 
 function shouldFetchTaskContentImage(config: AiConfig) {
-    // Both gpt-image-2 and gpt-image-2-4k expose the finished image over the HTTPS
-    // /content endpoint. The 4K model's data[].url points to a plain-HTTP host on a
-    // non-standard port that the browser (mixed content) and the CF proxy (403) cannot
-    // reach, so we must download via /content there too.
-    return isGptImage2Model(config);
+    // All Firefly families expose the finished image over the HTTPS /content endpoint. Their
+    // data[].url can point to a host the browser (mixed content) / CF proxy (403) can't reach,
+    // so we always download via /content.
+    return isFireflyImageModel(config);
 }
 
 function imageTaskMaxAttempts(config: AiConfig) {
@@ -415,7 +419,7 @@ function buildEditFormData({
         if (requestSize) formData.set("size", requestSize);
         formData.set("output_resolution", tier);
     } else {
-        if (!isGptImage2Model(requestConfig)) formData.set("output_format", IMAGE_OUTPUT_FORMAT);
+        if (!isFireflyImageModel(requestConfig)) formData.set("output_format", IMAGE_OUTPUT_FORMAT);
         if (quality) formData.set("quality", quality);
         if (requestSize) formData.set("size", requestSize);
     }
@@ -836,6 +840,7 @@ async function postImageGenerationTask(requestConfig: AiConfig, prompt: string, 
     const useAsyncTask = shouldUseAsyncImageTask(requestConfig);
     const requestSize = useAsyncTask ? asyncRequestSize(requestConfig, quality) : resolveRequestSize(quality, requestConfig.size);
     const useGptImage2Fields = isGptImage2Model(requestConfig);
+    const useFireflyFields = isFireflyImageModel(requestConfig);
     const tier = imageResolutionTier(requestConfig);
     const response = await axios.post<ImageApiResponse>(
         aiApiUrl(requestConfig, "/images/generations"),
@@ -846,11 +851,12 @@ async function postImageGenerationTask(requestConfig: AiConfig, prompt: string, 
             ...(imageDataUrls.length ? { images: imageDataUrls } : {}),
             ...(tier
                 ? { ...(requestSize ? { aspect_ratio: requestSize } : {}), output_resolution: tier, image_size: tier }
-                : { ...(quality ? { quality } : {}), ...(requestSize ? { size: requestSize } : {}), ...(!useGptImage2Fields ? { output_format: IMAGE_OUTPUT_FORMAT } : {}) }),
-            // gpt-image-2 async: request `url` explicitly. The 2K tier crashes on the relay's
-            // default (its upstream returns a url but the adapter expects b64_json); `url` fixes
-            // 2K, is harmless for 1K/4K, and yields a proper HTTPS image link.
-            ...(useAsyncTask ? { async: true, stream: false, ...(useGptImage2Fields ? { response_format: "url" } : { output_compression: 100 }) } : { response_format: "b64_json" }),
+                : { ...(quality ? { quality } : {}), ...(requestSize ? { size: requestSize } : {}), ...(!useFireflyFields ? { output_format: IMAGE_OUTPUT_FORMAT } : {}) }),
+            // gpt-image-2 async needs response_format=url (its 2K tier crashes on the relay's
+            // b64_json default). nano-banana doesn't support response_format, so keep it narrow.
+            ...(useAsyncTask
+                ? { async: true, stream: false, ...(useGptImage2Fields ? { response_format: "url" } : {}), ...(!useFireflyFields ? { output_compression: 100 } : {}) }
+                : { response_format: "b64_json" }),
         },
         { headers: aiHeaders(requestConfig, "application/json"), signal: options?.signal },
     );
