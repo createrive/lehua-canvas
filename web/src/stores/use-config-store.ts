@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { persist, createJSONStorage } from "zustand/middleware";
 import { nanoid } from "nanoid";
+import localforage from "localforage";
 
 export type ApiCallFormat = "openai" | "gemini";
 
@@ -165,6 +166,41 @@ function isAiConfigReady(config: AiConfig, model: string) {
     return Boolean(model.trim() && channel.baseUrl.trim() && channel.apiKey.trim());
 }
 
+// Persist the config (API keys, channels) in IndexedDB, not localStorage. Some browsers clear
+// localStorage/cookies on close as "session data" while keeping IndexedDB — which was wiping saved
+// keys on every restart. IndexedDB survives, so the config now lives alongside the stored images.
+// getItem migrates any existing localStorage value on first read; setItem mirrors to localStorage.
+const configPersistStore = localforage.createInstance({ name: "infinite-canvas", storeName: "config" });
+const indexedDbConfigStorage = {
+    getItem: async (name: string): Promise<string | null> => {
+        const stored = await configPersistStore.getItem<string>(name);
+        if (typeof stored === "string") return stored;
+        try {
+            const legacy = localStorage.getItem(name);
+            if (legacy) await configPersistStore.setItem(name, legacy);
+            return legacy;
+        } catch {
+            return null;
+        }
+    },
+    setItem: async (name: string, value: string): Promise<void> => {
+        await configPersistStore.setItem(name, value);
+        try {
+            localStorage.setItem(name, value);
+        } catch {
+            // localStorage may be unavailable/full — IndexedDB is the source of truth.
+        }
+    },
+    removeItem: async (name: string): Promise<void> => {
+        await configPersistStore.removeItem(name);
+        try {
+            localStorage.removeItem(name);
+        } catch {
+            // ignore
+        }
+    },
+};
+
 export const useConfigStore = create<ConfigStore>()(
     persist(
         (set, get) => ({
@@ -193,6 +229,7 @@ export const useConfigStore = create<ConfigStore>()(
         }),
         {
             name: CONFIG_STORE_KEY,
+            storage: createJSONStorage(() => indexedDbConfigStorage),
             partialize: (state) => ({ config: state.config, webdav: state.webdav }),
             merge: (persisted, current) => {
                 const persistedState = (persisted || {}) as Partial<ConfigStore>;
