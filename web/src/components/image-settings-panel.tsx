@@ -51,15 +51,19 @@ type ImageSettingsPanelProps = {
     className?: string;
     maxCount?: number;
     quickCount?: number;
+    imageModel?: string;
 };
 
-export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = true, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5", maxCount = 15, quickCount = 10 }: ImageSettingsPanelProps) {
+export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = true, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5", maxCount = 15, quickCount = 10, imageModel }: ImageSettingsPanelProps) {
     const count = Math.max(1, Math.min(maxCount, Math.floor(Math.abs(Number(config.count)) || 1)));
     const activeSize = config.size || "auto";
     const normalizedSize = normalizeAspectValue(activeSize);
     const customActive = isCustomRatio(activeSize);
     const selectedAspect = customActive ? undefined : aspectOptions.find((item) => item.value === normalizedSize);
     const activeQuality = normalizeQualityValue(config.quality);
+    // Only gpt-image-2 honors the quality knob. Each call site passes the current image model
+    // (canvas uses config.model, the image page uses config.imageModel).
+    const showQuality = /gpt-image-2/i.test(imageModel || "");
     const [customOpen, setCustomOpen] = useState(customActive);
     const [customInput, setCustomInput] = useState(customActive ? activeSize : "");
     const [customError, setCustomError] = useState("");
@@ -150,16 +154,18 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                         </div>
                     ) : null}
                 </div>
-                <div className="space-y-2.5">
-                    <SettingTitle color={theme.node.muted}>画质</SettingTitle>
-                    <div className="grid grid-cols-3 gap-2.5">
-                        {qualityOptions.map((item) => (
-                            <OptionPill key={item.value} selected={activeQuality === item.value} theme={theme} onClick={() => onConfigChange("quality", item.value)}>
-                                {item.label}
-                            </OptionPill>
-                        ))}
+                {showQuality ? (
+                    <div className="space-y-2.5">
+                        <SettingTitle color={theme.node.muted}>画质</SettingTitle>
+                        <div className="grid grid-cols-3 gap-2.5">
+                            {qualityOptions.map((item) => (
+                                <OptionPill key={item.value} selected={activeQuality === item.value} theme={theme} onClick={() => onConfigChange("quality", item.value)}>
+                                    {item.label}
+                                </OptionPill>
+                            ))}
+                        </div>
                     </div>
-                </div>
+                ) : null}
                 <div className="space-y-2.5">
                     <SettingTitle color={theme.node.muted}>生成张数</SettingTitle>
                     <div className="grid grid-cols-4 gap-2.5">
