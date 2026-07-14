@@ -282,6 +282,12 @@ function imageResolutionTier(config: AiConfig): "1K" | "2K" | "4K" | undefined {
     return undefined;
 }
 
+// gpt-image-2 detail-rendering quality (independent of resolution): low/medium/high, default high.
+function gptImageQuality(config: AiConfig) {
+    const quality = (config.quality || "").trim().toLowerCase();
+    return quality === "low" || quality === "medium" || quality === "high" ? quality : "high";
+}
+
 function shouldFetchTaskContentImage(config: AiConfig) {
     // All Firefly families expose the finished image over the HTTPS /content endpoint. Their
     // data[].url can point to a host the browser (mixed content) / CF proxy (403) can't reach,
@@ -417,7 +423,9 @@ function buildEditFormData({
         // The /images/edits endpoint honors `size` (OpenAI-style ratio), NOT `aspect_ratio`
         // — sending aspect_ratio here is ignored and the edit always comes back 16:9.
         if (requestSize) formData.set("size", requestSize);
-        formData.set("output_resolution", tier);
+        // gpt-image-2 uses the quality knob; nano-banana uses the resolution tier.
+        if (isGptImage2Model(requestConfig)) formData.set("quality", gptImageQuality(requestConfig));
+        else formData.set("output_resolution", tier);
     } else {
         if (!isFireflyImageModel(requestConfig)) formData.set("output_format", IMAGE_OUTPUT_FORMAT);
         if (quality) formData.set("quality", quality);
@@ -850,7 +858,12 @@ async function postImageGenerationTask(requestConfig: AiConfig, prompt: string, 
             n: tier ? 1 : n,
             ...(imageDataUrls.length ? { images: imageDataUrls } : {}),
             ...(tier
-                ? { ...(requestSize ? { aspect_ratio: requestSize } : {}), output_resolution: tier, image_size: tier }
+                ? {
+                      ...(requestSize ? { aspect_ratio: requestSize } : {}),
+                      // gpt-image-2: aspect_ratio + quality (model name fixes the tier). nano-banana:
+                      // aspect_ratio + image_size/output_resolution tier (it has no quality param).
+                      ...(useGptImage2Fields ? { quality: gptImageQuality(requestConfig) } : { output_resolution: tier, image_size: tier }),
+                  }
                 : { ...(quality ? { quality } : {}), ...(requestSize ? { size: requestSize } : {}), ...(!useFireflyFields ? { output_format: IMAGE_OUTPUT_FORMAT } : {}) }),
             // gpt-image-2 async needs response_format=url (its 2K tier crashes on the relay's
             // b64_json default). nano-banana doesn't support response_format, so keep it narrow.

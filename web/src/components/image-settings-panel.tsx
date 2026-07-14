@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ConfigProvider } from "antd";
 
 import { type CanvasTheme } from "@/lib/canvas-theme";
@@ -12,10 +12,36 @@ const aspectOptions = [
     { value: "3:4", label: "3:4", width: 1024, height: 1360, icon: "portrait" },
     { value: "16:9", label: "16:9", width: 1824, height: 1024, icon: "landscape" },
     { value: "9:16", label: "9:16", width: 1024, height: 1824, icon: "portrait" },
+    { value: "21:9", label: "21:9", width: 2016, height: 864, icon: "landscape" },
     { value: "5:4", label: "5:4", width: 1280, height: 1024, icon: "landscape" },
     { value: "4:5", label: "4:5", width: 1024, height: 1280, icon: "portrait" },
     { value: "auto", label: "auto", width: 0, height: 0, icon: "auto" },
 ];
+
+const qualityOptions = [
+    { value: "low", label: "低" },
+    { value: "medium", label: "中" },
+    { value: "high", label: "高" },
+];
+
+function parseRatioInput(value: string) {
+    const match = (value || "").trim().match(/^(\d+)\s*[:：]\s*(\d+)$/);
+    if (!match) return null;
+    const width = Number(match[1]);
+    const height = Number(match[2]);
+    if (!width || !height) return null;
+    return { width, height };
+}
+
+function isCustomRatio(size: string) {
+    const value = (size || "").trim().toLowerCase();
+    return Boolean(parseRatioInput(value)) && !aspectOptions.some((item) => item.value === value);
+}
+
+function normalizeQualityValue(quality: string) {
+    const value = (quality || "").trim().toLowerCase();
+    return value === "low" || value === "medium" || value === "high" ? value : "high";
+}
 
 type ImageSettingsPanelProps = {
     config: AiConfig;
@@ -31,10 +57,31 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
     const count = Math.max(1, Math.min(maxCount, Math.floor(Math.abs(Number(config.count)) || 1)));
     const activeSize = config.size || "auto";
     const normalizedSize = normalizeAspectValue(activeSize);
-    const selectedAspect = aspectOptions.find((item) => item.value === normalizedSize);
+    const customActive = isCustomRatio(activeSize);
+    const selectedAspect = customActive ? undefined : aspectOptions.find((item) => item.value === normalizedSize);
+    const activeQuality = normalizeQualityValue(config.quality);
+    const [customOpen, setCustomOpen] = useState(customActive);
+    const [customInput, setCustomInput] = useState(customActive ? activeSize : "");
+    const [customError, setCustomError] = useState("");
+    const showCustom = customOpen || customActive;
+
     const selectAspect = (value: string) => {
-        const option = aspectOptions.find((item) => item.value === value);
-        onConfigChange("size", option?.value || "auto");
+        setCustomOpen(false);
+        setCustomError("");
+        onConfigChange("size", value);
+    };
+    const applyCustom = () => {
+        const ratio = parseRatioInput(customInput);
+        if (!ratio) {
+            setCustomError("请输入 宽:高，如 7:3");
+            return;
+        }
+        if (Math.max(ratio.width, ratio.height) / Math.min(ratio.width, ratio.height) > 3) {
+            setCustomError("长短边比例不能超过 3:1");
+            return;
+        }
+        setCustomError("");
+        onConfigChange("size", `${ratio.width}:${ratio.height}`);
     };
 
     return (
@@ -57,13 +104,59 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                                 key={item.value}
                                 type="button"
                                 className="flex h-[72px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border bg-transparent text-sm transition hover:opacity-80"
-                                style={{ borderColor: selectedAspect?.value === item.value ? theme.node.text : theme.node.stroke, background: "transparent", color: theme.node.text }}
+                                style={{ borderColor: !showCustom && selectedAspect?.value === item.value ? theme.node.text : theme.node.stroke, background: "transparent", color: theme.node.text }}
                                 onMouseDown={(event) => event.stopPropagation()}
                                 onClick={() => selectAspect(item.value)}
                             >
                                 <AspectIcon type={item.icon} width={item.width} height={item.height} color={theme.node.text} />
                                 <span>{item.label}</span>
                             </button>
+                        ))}
+                        <button
+                            type="button"
+                            className="flex h-[72px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border bg-transparent text-sm transition hover:opacity-80"
+                            style={{ borderColor: showCustom ? theme.node.text : theme.node.stroke, background: "transparent", color: theme.node.text }}
+                            onMouseDown={(event) => event.stopPropagation()}
+                            onClick={() => {
+                                setCustomInput(customActive ? activeSize : customInput);
+                                setCustomOpen(true);
+                            }}
+                        >
+                            <span className="grid h-7 w-9 place-items-center text-lg leading-none">⋯</span>
+                            <span>其他</span>
+                        </button>
+                    </div>
+                    {showCustom ? (
+                        <div className="space-y-1">
+                            <label className="flex h-9 overflow-hidden rounded-full border text-sm" style={{ borderColor: customError ? "#f87171" : theme.node.stroke }}>
+                                <input
+                                    type="text"
+                                    placeholder="自定义比例，如 7:3"
+                                    className="min-w-0 flex-1 bg-transparent px-3 outline-none"
+                                    style={{ color: theme.node.text, WebkitTextFillColor: theme.node.text }}
+                                    value={customInput}
+                                    onChange={(event) => setCustomInput(event.target.value)}
+                                    onBlur={applyCustom}
+                                    onKeyDown={(event) => {
+                                        if (event.key === "Enter") {
+                                            event.preventDefault();
+                                            (event.target as HTMLInputElement).blur();
+                                        }
+                                    }}
+                                    onMouseDown={(event) => event.stopPropagation()}
+                                />
+                            </label>
+                            <div className="px-2 text-xs" style={{ color: customError ? "#f87171" : theme.node.muted }}>{customError || "输入 宽:高，比例不超过 3:1"}</div>
+                        </div>
+                    ) : null}
+                </div>
+                <div className="space-y-2.5">
+                    <SettingTitle color={theme.node.muted}>画质</SettingTitle>
+                    <div className="grid grid-cols-3 gap-2.5">
+                        {qualityOptions.map((item) => (
+                            <OptionPill key={item.value} selected={activeQuality === item.value} theme={theme} onClick={() => onConfigChange("quality", item.value)}>
+                                {item.label}
+                            </OptionPill>
                         ))}
                     </div>
                 </div>
