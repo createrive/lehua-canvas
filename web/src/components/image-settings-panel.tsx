@@ -61,13 +61,14 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
     const customActive = isCustomRatio(activeSize);
     const selectedAspect = customActive ? undefined : aspectOptions.find((item) => item.value === normalizedSize);
     const activeQuality = normalizeQualityValue(config.quality);
-    // Only gpt-image-2 honors the quality knob. Each call site passes the current image model
-    // (canvas uses config.model, the image page uses config.imageModel).
-    const showQuality = /gpt-image-2/i.test(imageModel || "");
+    // Only gpt-image-2 honors the quality knob and accepts arbitrary aspect ratios; nano-banana
+    // is limited to a fixed whitelist. Each call site passes the current image model (canvas uses
+    // config.model, the image page uses config.imageModel).
+    const isGptImage = /gpt-image-2/i.test(imageModel || "");
     const [customOpen, setCustomOpen] = useState(customActive);
     const [customInput, setCustomInput] = useState(customActive ? activeSize : "");
     const [customError, setCustomError] = useState("");
-    const showCustom = customOpen || customActive;
+    const showCustom = isGptImage && (customOpen || customActive);
 
     const selectAspect = (value: string) => {
         setCustomOpen(false);
@@ -116,19 +117,21 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                                 <span>{item.label}</span>
                             </button>
                         ))}
-                        <button
-                            type="button"
-                            className="flex h-[72px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border bg-transparent text-sm transition hover:opacity-80"
-                            style={{ borderColor: showCustom ? theme.node.text : theme.node.stroke, background: "transparent", color: theme.node.text }}
-                            onMouseDown={(event) => event.stopPropagation()}
-                            onClick={() => {
-                                setCustomInput(customActive ? activeSize : customInput);
-                                setCustomOpen(true);
-                            }}
-                        >
-                            <span className="grid h-7 w-9 place-items-center text-lg leading-none">⋯</span>
-                            <span>其他</span>
-                        </button>
+                        {isGptImage ? (
+                            <button
+                                type="button"
+                                className="flex h-[72px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border bg-transparent text-sm transition hover:opacity-80"
+                                style={{ borderColor: showCustom ? theme.node.text : theme.node.stroke, background: "transparent", color: theme.node.text }}
+                                onMouseDown={(event) => event.stopPropagation()}
+                                onClick={() => {
+                                    setCustomInput(customActive ? activeSize : customInput);
+                                    setCustomOpen(true);
+                                }}
+                            >
+                                <span className="grid h-7 w-9 place-items-center text-lg leading-none">⋯</span>
+                                <span>其他</span>
+                            </button>
+                        ) : null}
                     </div>
                     {showCustom ? (
                         <div className="space-y-1">
@@ -154,7 +157,7 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                         </div>
                     ) : null}
                 </div>
-                {showQuality ? (
+                {isGptImage ? (
                     <div className="space-y-2.5">
                         <SettingTitle color={theme.node.muted}>画质</SettingTitle>
                         <div className="grid grid-cols-3 gap-2.5">
