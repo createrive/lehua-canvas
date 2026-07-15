@@ -288,6 +288,47 @@ function gptImageQuality(config: AiConfig) {
     return quality === "low" || quality === "medium" || quality === "high" ? quality : "high";
 }
 
+// Per-tier maximum total pixels for gpt-image-2 (each is a perfect square: 1024²/2048²/2880²).
+const IMAGE_TIER_MAX_PIXELS: Record<string, number> = { "1K": 1048576, "2K": 4194304, "4K": 8294400 };
+
+function integerGcd(a: number, b: number): number {
+    while (b) {
+        [a, b] = [b, a % b];
+    }
+    return a || 1;
+}
+
+/**
+ * Convert an aspect ratio to an explicit gpt-image-2 `size` for the model's tier: exact ratio first
+ * (both edges are 16·reducedRatio·k, so the ratio is preserved precisely), then the largest k that
+ * still fits the tier's pixel budget and the 3840 max edge. Falls back to an approximate fit only
+ * for pathological custom ratios that can't fit an exact multiple in the budget.
+ */
+function gptImageTierSize(ratioValue: string | undefined, tier: string): string | undefined {
+    const budget = IMAGE_TIER_MAX_PIXELS[tier];
+    if (!budget || !ratioValue) return undefined;
+    let ratio: { width: number; height: number };
+    try {
+        ratio = parseImageRatio(ratioValue);
+    } catch {
+        return undefined;
+    }
+    const divisor = integerGcd(ratio.width, ratio.height);
+    const a = ratio.width / divisor;
+    const b = ratio.height / divisor;
+    const maxEdgeUnits = Math.floor(IMAGE_MAX_EDGE / (IMAGE_SIZE_STEP * Math.max(a, b)));
+    const maxBudgetUnits = Math.floor(Math.sqrt(budget / (IMAGE_SIZE_STEP * IMAGE_SIZE_STEP * a * b)));
+    const units = Math.min(maxEdgeUnits, maxBudgetUnits);
+    if (units >= 1) return `${IMAGE_SIZE_STEP * a * units}x${IMAGE_SIZE_STEP * b * units}`;
+    // Fallback: approximate within the budget and max edge (rare extreme ratios at low tiers).
+    const rf = ratio.width / ratio.height;
+    const rawWidth = Math.min(IMAGE_MAX_EDGE, Math.sqrt(budget * rf));
+    const rawHeight = Math.min(IMAGE_MAX_EDGE, rawWidth / rf);
+    const width = Math.max(IMAGE_SIZE_STEP, Math.floor(rawWidth / IMAGE_SIZE_STEP) * IMAGE_SIZE_STEP);
+    const height = Math.max(IMAGE_SIZE_STEP, Math.floor(rawHeight / IMAGE_SIZE_STEP) * IMAGE_SIZE_STEP);
+    return `${width}x${height}`;
+}
+
 function shouldFetchTaskContentImage(config: AiConfig) {
     // All Firefly families expose the finished image over the HTTPS /content endpoint. Their
     // data[].url can point to a host the browser (mixed content) / CF proxy (403) can't reach,
@@ -420,12 +461,16 @@ function buildEditFormData({
         formData.set("response_format", "b64_json");
     }
     if (tier) {
-        // The /images/edits endpoint honors `size` (OpenAI-style ratio), NOT `aspect_ratio`
-        // — sending aspect_ratio here is ignored and the edit always comes back 16:9.
-        if (requestSize) formData.set("size", requestSize);
-        // gpt-image-2 uses the quality knob; nano-banana uses the resolution tier.
-        if (isGptImage2Model(requestConfig)) formData.set("quality", gptImageQuality(requestConfig));
-        else formData.set("output_resolution", tier);
+        if (isGptImage2Model(requestConfig)) {
+            // gpt-image-2: explicit pixel size for the tier + quality knob.
+            const sized = gptImageTierSize(requestSize, tier);
+            if (sized) formData.set("size", sized);
+            formData.set("quality", gptImageQuality(requestConfig));
+        } else {
+            // nano-banana: the /edits endpoint honors `size` as an OpenAI-style ratio + resolution tier.
+            if (requestSize) formData.set("size", requestSize);
+            formData.set("output_resolution", tier);
+        }
     } else {
         if (!isFireflyImageModel(requestConfig)) formData.set("output_format", IMAGE_OUTPUT_FORMAT);
         if (quality) formData.set("quality", quality);
@@ -858,12 +903,12 @@ async function postImageGenerationTask(requestConfig: AiConfig, prompt: string, 
             n: tier ? 1 : n,
             ...(imageDataUrls.length ? { images: imageDataUrls } : {}),
             ...(tier
-                ? {
-                      ...(requestSize ? { aspect_ratio: requestSize } : {}),
-                      // gpt-image-2: aspect_ratio + quality (model name fixes the tier). nano-banana:
-                      // aspect_ratio + image_size/output_resolution tier (it has no quality param).
-                      ...(useGptImage2Fields ? { quality: gptImageQuality(requestConfig) } : { output_resolution: tier, image_size: tier }),
-                  }
+                ? useGptImage2Fields
+                    ? // gpt-image-2: convert the ratio to an explicit `size` within the tier's pixel
+                      // budget, plus the quality knob. (aspect_ratio is unreliable upstream.)
+                      { ...(gptImageTierSize(requestSize, tier) ? { size: gptImageTierSize(requestSize, tier) } : {}), quality: gptImageQuality(requestConfig) }
+                    : // nano-banana: aspect_ratio + image_size/output_resolution tier (no quality param).
+                      { ...(requestSize ? { aspect_ratio: requestSize } : {}), output_resolution: tier, image_size: tier }
                 : { ...(quality ? { quality } : {}), ...(requestSize ? { size: requestSize } : {}), ...(!useFireflyFields ? { output_format: IMAGE_OUTPUT_FORMAT } : {}) }),
             // gpt-image-2 async needs response_format=url (its 2K tier crashes on the relay's
             // b64_json default). nano-banana doesn't support response_format, so keep it narrow.

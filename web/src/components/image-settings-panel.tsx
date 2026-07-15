@@ -15,7 +15,6 @@ const aspectOptions = [
     { value: "21:9", label: "21:9", width: 2016, height: 864, icon: "landscape" },
     { value: "5:4", label: "5:4", width: 1280, height: 1024, icon: "landscape" },
     { value: "4:5", label: "4:5", width: 1024, height: 1280, icon: "portrait" },
-    { value: "auto", label: "auto", width: 0, height: 0, icon: "auto" },
 ];
 
 const qualityOptions = [
