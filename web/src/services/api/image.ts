@@ -2,7 +2,7 @@ import axios from "axios";
 
 import { buildApiUrl, resolveModelRequestConfig, type AiConfig, type ModelChannel } from "@/stores/use-config-store";
 import { nanoid } from "nanoid";
-import { compressReferenceImage, dataUrlToFile } from "@/lib/image-utils";
+import { compressReferenceImage, dataUrlToFile, readImageMeta } from "@/lib/image-utils";
 import { buildImageReferencePromptText } from "@/lib/image-reference-prompt";
 import { imageToDataUrl } from "@/services/image-storage";
 import type { ReferenceImage } from "@/types/image";
@@ -19,10 +19,7 @@ export type ResponseToolCall = {
     thoughtSignature?: string;
 };
 
-export type ResponseInputMessage =
-    | AiTextMessage
-    | { type: "function_call"; call_id: string; name: string; arguments: string; thoughtSignature?: string }
-    | { role: "tool"; tool_call_id: string; content: string };
+export type ResponseInputMessage = AiTextMessage | { type: "function_call"; call_id: string; name: string; arguments: string; thoughtSignature?: string } | { role: "tool"; tool_call_id: string; content: string };
 
 export type ResponseFunctionTool = {
     type: "function";
@@ -42,10 +39,7 @@ export type ToolResponseResult = {
 type ToolChoice = "auto" | "required" | { type: "function"; name: string };
 type ResponseMessageContent = AiTextMessage["content"] | string;
 type ResponseInputContent = { type: "input_text"; text: string } | { type: "input_image"; image_url: string };
-type ResponseInputItem =
-    | { role: "system" | "user" | "assistant"; content: string | ResponseInputContent[] }
-    | { type: "function_call"; call_id: string; name: string; arguments: string }
-    | { type: "function_call_output"; call_id: string; output: string };
+type ResponseInputItem = { role: "system" | "user" | "assistant"; content: string | ResponseInputContent[] } | { type: "function_call"; call_id: string; name: string; arguments: string } | { type: "function_call_output"; call_id: string; output: string };
 type ResponseApiToolDefinition = {
     type: "function";
     name: string;
@@ -53,9 +47,7 @@ type ResponseApiToolDefinition = {
     parameters: Record<string, unknown>;
     strict?: boolean;
 };
-type ResponseApiOutputItem =
-    | { type?: "message"; content?: Array<{ type?: string; text?: string }> }
-    | { type?: "function_call"; id?: string; call_id?: string; name?: string; arguments?: string };
+type ResponseApiOutputItem = { type?: "message"; content?: Array<{ type?: string; text?: string }> } | { type?: "function_call"; id?: string; call_id?: string; name?: string; arguments?: string };
 type ResponseApiPayload = {
     id?: string;
     output?: ResponseApiOutputItem[];
@@ -320,13 +312,106 @@ function gptImageTierSize(ratioValue: string | undefined, tier: string): string 
     const maxBudgetUnits = Math.floor(Math.sqrt(budget / (IMAGE_SIZE_STEP * IMAGE_SIZE_STEP * a * b)));
     const units = Math.min(maxEdgeUnits, maxBudgetUnits);
     if (units >= 1) return `${IMAGE_SIZE_STEP * a * units}x${IMAGE_SIZE_STEP * b * units}`;
-    // Fallback: approximate within the budget and max edge (rare extreme ratios at low tiers).
-    const rf = ratio.width / ratio.height;
-    const rawWidth = Math.min(IMAGE_MAX_EDGE, Math.sqrt(budget * rf));
-    const rawHeight = Math.min(IMAGE_MAX_EDGE, rawWidth / rf);
-    const width = Math.max(IMAGE_SIZE_STEP, Math.floor(rawWidth / IMAGE_SIZE_STEP) * IMAGE_SIZE_STEP);
-    const height = Math.max(IMAGE_SIZE_STEP, Math.floor(rawHeight / IMAGE_SIZE_STEP) * IMAGE_SIZE_STEP);
-    return `${width}x${height}`;
+    // Fallback for ratios whose exact 16-multiple overflows the budget (large coprime dims like
+    // 1517:809): keep the real ratio, take the largest long edge (multiple of 16, ≤ max edge) whose
+    // pixels still fit the budget, and round the short edge to the NEAREST 16. Fills the budget while
+    // keeping the ratio error typically <0.3% (vs snapping to a preset ratio, which can be many %).
+    const isLandscape = ratio.width >= ratio.height;
+    const longRatio = Math.max(ratio.width, ratio.height) / Math.min(ratio.width, ratio.height);
+    const maxLong = Math.floor(IMAGE_MAX_EDGE / IMAGE_SIZE_STEP) * IMAGE_SIZE_STEP;
+    for (let longSide = maxLong; longSide >= IMAGE_SIZE_STEP; longSide -= IMAGE_SIZE_STEP) {
+        const shortSide = Math.max(IMAGE_SIZE_STEP, Math.round(longSide / longRatio / IMAGE_SIZE_STEP) * IMAGE_SIZE_STEP);
+        if (longSide * shortSide <= budget) return isLandscape ? `${longSide}x${shortSide}` : `${shortSide}x${longSide}`;
+    }
+    return undefined;
+}
+
+/**
+ * The exact reduced aspect ratio ("W:H") of a source image, from its real pixel dimensions.
+ * gcd reduction keeps uncommon ratios exact (e.g. 3000x1600 → "15:8", 3500x1500 → "7:3").
+ */
+async function sourceImageRatio(source: ReferenceImage | undefined): Promise<string | undefined> {
+    if (!source) return undefined;
+    const dataUrl = source.dataUrl?.startsWith("data:") ? source.dataUrl : await imageToDataUrl(source);
+    if (!dataUrl) return undefined;
+    const { width, height } = await readImageMeta(dataUrl);
+    const w = Math.round(width);
+    const h = Math.round(height);
+    if (!w || !h) return undefined;
+    const g = integerGcd(w, h);
+    return `${w / g}:${h / g}`;
+}
+
+/**
+ * Size for a masked (inpaint) edit: the mask is pixel-aligned to the source, so the output MUST keep
+ * the source's exact ratio — the panel's ratio is ignored. gpt-image-2 then fills its tier's pixel
+ * budget at that exact ratio; the OpenAI /edits path resolves it to explicit pixels for the quality.
+ */
+async function maskEditRequestSize(config: AiConfig, quality: string | undefined, source: ReferenceImage | undefined): Promise<string | undefined> {
+    const ratio = await sourceImageRatio(source);
+    if (!ratio) return undefined;
+    // Tier families (gpt-image-2 / nano-banana): buildEditFormData fits the ratio to the tier budget.
+    if (imageResolutionTier(config)) return ratio;
+    // OpenAI-style /edits: resolve to explicit pixels; degrade gracefully for >3:1 or invalid ratios.
+    try {
+        return resolveRequestSize(quality, ratio);
+    } catch {
+        return undefined;
+    }
+}
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+    return new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error("参考图读取失败，请重试"));
+        image.src = src;
+    });
+}
+
+function renderToPngDataUrl(source: CanvasImageSource, width: number, height: number): string {
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width));
+    canvas.height = Math.max(1, Math.round(height));
+    const context = canvas.getContext("2d");
+    if (!context) return "";
+    context.drawImage(source, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/png");
+}
+
+// The /edits endpoint requires the image and mask to share BOTH format and dimensions. The mask is a
+// PNG at the source's natural size, but the stored source may be JPEG and/or larger than the upload
+// budget. So for a masked edit we re-encode the source to PNG and render the mask to the exact same
+// dimensions — downscaling both together only when the source PNG would exceed the budget.
+// The /edits endpoint caps a single image around 10MB (binary). Keep the source PNG comfortably under
+// that so we downscale as little as possible — preserving the unmasked regions' detail.
+const MASK_EDIT_MAX_FILE_BYTES = Math.floor(9.5 * 1024 * 1024);
+function base64FileBytes(dataUrl: string) {
+    const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
+    return Math.floor((base64.length * 3) / 4);
+}
+async function prepareMaskEditFiles(sourceDataUrl: string, maskDataUrl: string): Promise<{ image: File; mask: File }> {
+    const image = await loadImageElement(sourceDataUrl);
+    const naturalWidth = image.naturalWidth || 1;
+    const naturalHeight = image.naturalHeight || 1;
+    const naturalLong = Math.max(naturalWidth, naturalHeight);
+    let width = naturalWidth;
+    let height = naturalHeight;
+    let imagePng = "";
+    for (const maxEdge of [naturalLong, IMAGE_MAX_EDGE, 3072, 2560, 2048, 1600, 1280]) {
+        const scale = Math.min(1, maxEdge / naturalLong);
+        width = Math.max(1, Math.round(naturalWidth * scale));
+        height = Math.max(1, Math.round(naturalHeight * scale));
+        imagePng = renderToPngDataUrl(image, width, height);
+        if (imagePng && base64FileBytes(imagePng) <= MASK_EDIT_MAX_FILE_BYTES) break;
+    }
+    if (!imagePng) imagePng = sourceDataUrl;
+    const maskImage = await loadImageElement(maskDataUrl);
+    const maskPng = renderToPngDataUrl(maskImage, width, height) || maskDataUrl;
+    return {
+        image: dataUrlToFile({ id: "source", name: "image.png", type: "image/png", dataUrl: imagePng }),
+        mask: dataUrlToFile({ id: "mask", name: "mask.png", type: "image/png", dataUrl: maskPng }),
+    };
 }
 
 function shouldFetchTaskContentImage(config: AiConfig) {
@@ -347,10 +432,13 @@ function normalizeModelRatioSize(size: string) {
     const dimensions = parseImageDimensions(value);
     if (!dimensions) return value;
     const ratio = dimensions.width / dimensions.height;
-    return IMAGE_RATIO_OPTIONS.reduce((best, item) => {
-        const distance = Math.abs(item.width / item.height - ratio);
-        return distance < best.distance ? { value: item.value, distance } : best;
-    }, { value: "1:1", distance: Number.POSITIVE_INFINITY }).value;
+    return IMAGE_RATIO_OPTIONS.reduce(
+        (best, item) => {
+            const distance = Math.abs(item.width / item.height - ratio);
+            return distance < best.distance ? { value: item.value, distance } : best;
+        },
+        { value: "1:1", distance: Number.POSITIVE_INFINITY },
+    ).value;
 }
 
 async function parseImageOrPollTask(payload: ImageApiResponse, config: AiConfig, kind: ImageTaskKind, options?: RequestOptions) {
@@ -693,12 +781,7 @@ async function requestStreamingResponse(config: AiConfig, body: Record<string, u
 }
 
 function toGeminiBody(config: AiConfig, messages: ResponseInputMessage[], extra?: Record<string, unknown>) {
-    const systemText = [
-        config.systemPrompt.trim(),
-        ...messages.flatMap((message) => (!("type" in message) && message.role === "system" ? [geminiTextContent(message.content)] : [])),
-    ]
-        .filter(Boolean)
-        .join("\n\n");
+    const systemText = [config.systemPrompt.trim(), ...messages.flatMap((message) => (!("type" in message) && message.role === "system" ? [geminiTextContent(message.content)] : []))].filter(Boolean).join("\n\n");
     const contents = toGeminiContents(messages.filter((message) => ("type" in message ? true : message.role !== "system")));
     return {
         contents,
@@ -758,10 +841,7 @@ function toGeminiToolOptions(tools: ResponseFunctionTool[], toolChoice: ToolChoi
         description: tool.function.description,
         parameters: tool.function.parameters,
     }));
-    const functionCallingConfig =
-        typeof toolChoice === "object"
-            ? { mode: "ANY", allowedFunctionNames: [toolChoice.name] }
-            : { mode: toolChoice === "required" ? "ANY" : "AUTO" };
+    const functionCallingConfig = typeof toolChoice === "object" ? { mode: "ANY", allowedFunctionNames: [toolChoice.name] } : { mode: toolChoice === "required" ? "ANY" : "AUTO" };
     return {
         tools: [{ functionDeclarations }],
         toolConfig: { functionCallingConfig },
@@ -912,9 +992,7 @@ async function postImageGenerationTask(requestConfig: AiConfig, prompt: string, 
                 : { ...(quality ? { quality } : {}), ...(requestSize ? { size: requestSize } : {}), ...(!useFireflyFields ? { output_format: IMAGE_OUTPUT_FORMAT } : {}) }),
             // gpt-image-2 async needs response_format=url (its 2K tier crashes on the relay's
             // b64_json default). nano-banana doesn't support response_format, so keep it narrow.
-            ...(useAsyncTask
-                ? { async: true, stream: false, ...(useGptImage2Fields ? { response_format: "url" } : {}), ...(!useFireflyFields ? { output_compression: 100 } : {}) }
-                : { response_format: "b64_json" }),
+            ...(useAsyncTask ? { async: true, stream: false, ...(useGptImage2Fields ? { response_format: "url" } : {}), ...(!useFireflyFields ? { output_compression: 100 } : {}) } : { response_format: "b64_json" }),
         },
         { headers: aiHeaders(requestConfig, "application/json"), signal: options?.signal },
     );
@@ -959,14 +1037,18 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
         }
         const quality = resolveImageQualityForRequest(requestConfig, normalizeQuality(config.quality));
         const useAsyncTask = shouldUseAsyncImageTask(requestConfig);
-        const requestSize = useAsyncTask ? asyncRequestSize(requestConfig, quality) : resolveRequestSize(quality, config.size);
-        const files = await Promise.all(references.map(async (image) => dataUrlToFile({ ...image, dataUrl: await compressReferenceImage(await imageToDataUrl(image)) })));
-        const maskFile = mask ? dataUrlToFile(mask) : undefined;
-        const response = await axios.post<ImageApiResponse>(
-            aiApiUrl(requestConfig, "/images/edits"),
-            buildEditFormData({ requestConfig, requestPrompt, n, quality, requestSize, useAsyncTask, files, maskFile }),
-            { headers: aiHeaders(requestConfig), signal: options?.signal },
-        );
+        // Masked (inpaint) edit: the mask is pixel-aligned to the source, so size must follow the source
+        // image's real aspect ratio (any ratio, incl. 15:8 / 7:3), ignoring the panel's ratio selection.
+        const requestSize = mask ? await maskEditRequestSize(requestConfig, quality, references[0]) : useAsyncTask ? asyncRequestSize(requestConfig, quality) : resolveRequestSize(quality, config.size);
+        // Masked edit: source + mask must share format AND dimensions, so build them together as PNG at
+        // one size. Otherwise compress each reference independently as before.
+        const maskEdit = mask && references[0] ? await prepareMaskEditFiles(await imageToDataUrl(references[0]), mask.dataUrl) : undefined;
+        const files = maskEdit ? [maskEdit.image] : await Promise.all(references.map(async (image) => dataUrlToFile({ ...image, dataUrl: await compressReferenceImage(await imageToDataUrl(image)) })));
+        const maskFile = maskEdit ? maskEdit.mask : undefined;
+        const response = await axios.post<ImageApiResponse>(aiApiUrl(requestConfig, "/images/edits"), buildEditFormData({ requestConfig, requestPrompt, n, quality, requestSize, useAsyncTask, files, maskFile }), {
+            headers: aiHeaders(requestConfig),
+            signal: options?.signal,
+        });
         const images = useAsyncTask ? await parseImageOrPollTask(response.data, requestConfig, "edits", options) : parseImagePayload(response.data);
         return images;
     } catch (error) {
@@ -982,10 +1064,18 @@ export async function requestImageQuestion(config: AiConfig, messages: AiTextMes
             if (answer === "没有返回内容") onDelta(answer);
             return answer;
         }
-        const answer = (await requestStreamingResponse(requestConfig, {
-            model: requestConfig.model,
-            input: toResponseInput(withSystemMessage(requestConfig, messages)),
-        }, onDelta, options)).content || "没有返回内容";
+        const answer =
+            (
+                await requestStreamingResponse(
+                    requestConfig,
+                    {
+                        model: requestConfig.model,
+                        input: toResponseInput(withSystemMessage(requestConfig, messages)),
+                    },
+                    onDelta,
+                    options,
+                )
+            ).content || "没有返回内容";
         if (answer === "没有返回内容") onDelta(answer);
         return answer;
     } catch (error) {
@@ -999,13 +1089,18 @@ export async function requestToolResponse(config: AiConfig, messages: ResponseIn
         if (requestConfig.apiFormat === "gemini") {
             return await requestGeminiStreamingResponse(requestConfig, toGeminiBody(requestConfig, messages, toGeminiToolOptions(tools, toolChoice)), onDelta, options);
         }
-        return await requestStreamingResponse(requestConfig, {
-            model: requestConfig.model,
-            input: toResponseInput(withSystemMessage(requestConfig, messages)),
-            tools: tools.map(toResponseTool),
-            tool_choice: toolChoice,
-            parallel_tool_calls: false,
-        }, onDelta, options);
+        return await requestStreamingResponse(
+            requestConfig,
+            {
+                model: requestConfig.model,
+                input: toResponseInput(withSystemMessage(requestConfig, messages)),
+                tools: tools.map(toResponseTool),
+                tool_choice: toolChoice,
+                parallel_tool_calls: false,
+            },
+            onDelta,
+            options,
+        );
     } catch (error) {
         throw new Error(readAxiosError(error, "请求失败"));
     }
