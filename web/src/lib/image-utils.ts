@@ -88,7 +88,7 @@ function encodeImageToDataUrl(image: HTMLImageElement, width: number, height: nu
  * resolution is fixed by image_size/aspect_ratio, and image-to-image models downsample the
  * reference internally, so detail beyond ~2K on the long edge is unused anyway.
  */
-export async function compressReferenceImage(dataUrl: string, maxBytes = REFERENCE_MAX_PAYLOAD_BYTES): Promise<string> {
+export async function compressReferenceImage(dataUrl: string, maxBytes = REFERENCE_MAX_PAYLOAD_BYTES, forceJpeg = false): Promise<string> {
     if (!dataUrl.startsWith("data:image/") || dataUrlPayloadSize(dataUrl) <= maxBytes) return dataUrl;
     let image: HTMLImageElement;
     try {
@@ -101,7 +101,8 @@ export async function compressReferenceImage(dataUrl: string, maxBytes = REFEREN
     if (!naturalWidth || !naturalHeight) return dataUrl;
     const naturalLong = Math.max(naturalWidth, naturalHeight);
     // JPEG (with a white matte) for opaque photos; PNG downscale for anything that may carry alpha.
-    const preserveAlpha = /^data:image\/(png|webp|gif|svg)/i.test(dataUrl);
+    // forceJpeg overrides alpha preservation when the caller needs a hard size cap (PNG can't hit small budgets).
+    const preserveAlpha = !forceJpeg && /^data:image\/(png|webp|gif|svg)/i.test(dataUrl);
     const mimeType = preserveAlpha ? "image/png" : "image/jpeg";
     const attempts = [
         { maxEdge: naturalLong, quality: 0.92 },

@@ -1,9 +1,10 @@
 import axios from "axios";
 
-import { dataUrlToFile } from "@/lib/image-utils";
+import { compressReferenceImage, dataUrlToFile } from "@/lib/image-utils";
 import { getMediaBlob, uploadMediaFile, type UploadedFile } from "@/services/file-storage";
 import { imageToDataUrl } from "@/services/image-storage";
 import { boolConfig, buildSeedancePromptText, isSeedanceVideoConfig, normalizeSeedanceDuration, normalizeSeedanceRatio, normalizeSeedanceResolution, seedanceVideoReferenceError, SEEDANCE_REFERENCE_LIMITS } from "@/lib/seedance-video";
+import { isRelayVideoConfig, normalizeRelayAspectRatio, normalizeRelayDuration, RELAY_IMAGE_MAX_BYTES, RELAY_REFERENCE_LIMITS } from "@/lib/relay-video";
 import { buildApiUrl, modelOptionName, resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
 import type { ReferenceImage } from "@/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
@@ -18,9 +19,17 @@ type SeedanceTask = {
 };
 type ApiEnvelope<T> = T | { code?: number; data?: T | null; msg?: string };
 type RequestOptions = { signal?: AbortSignal };
+type RelayVideoTask = {
+    id: string;
+    status?: "queued" | "in_progress" | "completed" | "failed" | "cancelled";
+    progress?: number;
+    data?: Array<{ video_url?: string; url?: string }> | null;
+    video_url?: string | null;
+    error?: { code?: string; message?: string; param?: string; type?: string } | null;
+};
 
 export type VideoGenerationResult = { blob?: Blob; url?: string; mimeType?: string };
-export type VideoGenerationTask = { id: string; provider: "openai" | "seedance"; model: string };
+export type VideoGenerationTask = { id: string; provider: "openai" | "seedance" | "relay"; model: string };
 export type VideoGenerationTaskState = { status: "pending" } | { status: "completed"; result: VideoGenerationResult } | { status: "failed"; error: string };
 
 function aiApiUrl(config: AiConfig, path: string) {
@@ -36,7 +45,7 @@ function aiHeaders(config: AiConfig, contentType?: string) {
 
 export async function requestVideoGeneration(config: AiConfig, prompt: string, references: ReferenceImage[] = [], videoReferences: ReferenceVideo[] = [], audioReferences: ReferenceAudio[] = [], options?: RequestOptions): Promise<VideoGenerationResult> {
     const task = await createVideoGenerationTask(config, prompt, references, videoReferences, audioReferences, options);
-    const delayMs = task.provider === "seedance" ? 5000 : 2500;
+    const delayMs = task.provider === "openai" ? 2500 : 5000;
     for (let attempt = 0; attempt < 120; attempt += 1) {
         if (options?.signal?.aborted) throw new DOMException("Aborted", "AbortError");
         const state = await pollVideoGenerationTask(config, task, options);
@@ -52,6 +61,9 @@ export async function createVideoGenerationTask(config: AiConfig, prompt: string
     const selectedModel = (config.model || config.videoModel).trim();
     const requestConfig = resolveModelRequestConfig(config, selectedModel);
     assertVideoConfig(requestConfig, requestConfig.model);
+    if (isRelayVideoConfig(requestConfig)) {
+        return createRelayVideoTask(requestConfig, selectedModel, prompt, references, videoReferences, audioReferences, options);
+    }
     if (isSeedanceVideoConfig(requestConfig)) {
         return createSeedanceTask(requestConfig, selectedModel, prompt, references, videoReferences, audioReferences, options);
     }
@@ -64,6 +76,7 @@ export async function createVideoGenerationTask(config: AiConfig, prompt: string
 export async function pollVideoGenerationTask(config: AiConfig, task: VideoGenerationTask, options?: RequestOptions): Promise<VideoGenerationTaskState> {
     const requestConfig = resolveModelRequestConfig(config, task.model);
     assertVideoConfig(requestConfig, requestConfig.model);
+    if (task.provider === "relay") return pollRelayVideoTask(requestConfig, task, options);
     return task.provider === "seedance" ? pollSeedanceTask(requestConfig, task, options) : pollOpenAIVideoTask(requestConfig, task, options);
 }
 
@@ -147,6 +160,62 @@ async function pollSeedanceTask(config: AiConfig, task: VideoGenerationTask, opt
     } catch (error) {
         throw new Error(readAxiosError(error, "Seedance 任务查询失败"));
     }
+}
+
+async function createRelayVideoTask(config: AiConfig, model: string, prompt: string, references: ReferenceImage[], videoReferences: ReferenceVideo[], audioReferences: ReferenceAudio[], options?: RequestOptions): Promise<VideoGenerationTask> {
+    // 服务端按素材字段自动判定模式：无素材=文生视频；带图=图生视频；图+视频/音频=全能参考。
+    const text = prompt.trim();
+    if (!text) throw new Error("请输入视频提示词");
+    const images = references.slice(0, RELAY_REFERENCE_LIMITS.images);
+    const videos = videoReferences.slice(0, RELAY_REFERENCE_LIMITS.videos);
+    const audios = audioReferences.slice(0, RELAY_REFERENCE_LIMITS.audios);
+    if ((videos.length || audios.length) && !images.length) {
+        throw new Error("中转站的参考视频 / 参考音频必须搭配至少 1 张参考图（全能参考模式）");
+    }
+    const payload: Record<string, unknown> = {
+        model: modelOptionName(model),
+        prompt: text,
+        aspect_ratio: normalizeRelayAspectRatio(config.size),
+        duration: normalizeRelayDuration(config.videoSeconds),
+    };
+    if (images.length) payload.reference_image_urls = await Promise.all(images.map((image) => resolveRelayImageUrl(config, image)));
+    if (videos.length) payload.reference_videos = await Promise.all(videos.map((video) => resolveSeedanceVideoUrl(video)));
+    if (audios.length) payload.reference_audios = await Promise.all(audios.map((audio) => resolveSeedanceAudioUrl(audio)));
+    try {
+        const created = unwrapRelayTask((await axios.post<ApiEnvelope<RelayVideoTask>>(aiApiUrl(config, "/videos"), payload, { headers: aiHeaders(config, "application/json"), signal: options?.signal })).data);
+        if (!created.id) throw new Error("视频接口没有返回任务 ID");
+        return { id: created.id, provider: "relay", model };
+    } catch (error) {
+        throw new Error(readAxiosError(error, "视频任务创建失败"));
+    }
+}
+
+async function pollRelayVideoTask(config: AiConfig, task: VideoGenerationTask, options?: RequestOptions): Promise<VideoGenerationTaskState> {
+    try {
+        const state = unwrapRelayTask((await axios.get<ApiEnvelope<RelayVideoTask>>(aiApiUrl(config, `/videos/${task.id}`), { headers: aiHeaders(config), signal: options?.signal })).data);
+        if (state.status === "completed") {
+            const url = state.data?.find((item) => item.video_url || item.url)?.video_url || state.data?.find((item) => item.url)?.url || state.video_url || undefined;
+            if (url) return { status: "completed", result: await videoResultFromUrl(url, options) };
+            const content = await axios.get<Blob>(aiApiUrl(config, `/videos/${task.id}/content`), { headers: aiHeaders(config), responseType: "blob", signal: options?.signal });
+            await assertVideoBlob(content.data);
+            return { status: "completed", result: { blob: content.data } };
+        }
+        if (state.status === "failed" || state.status === "cancelled") return { status: "failed", error: state.error?.message || "视频生成失败" };
+        return { status: "pending" };
+    } catch (error) {
+        throw new Error(readAxiosError(error, "视频任务查询失败"));
+    }
+}
+
+function unwrapRelayTask(payload: ApiEnvelope<RelayVideoTask>) {
+    return unwrapEnvelope(payload, "接口没有返回视频任务");
+}
+
+// 公网 URL / asset:// 原样透传；本地图片仅在超过每张 5MB 上限时才压缩（强制 JPEG 以确保能压到 5MB 内），
+// 保留尽量多的细节，避免超大请求体让中转站报"请求体不是合法 JSON"。
+async function resolveRelayImageUrl(config: AiConfig, image: ReferenceImage) {
+    const url = await resolveSeedanceImageUrl(config, image);
+    return url.startsWith("data:image/") ? compressReferenceImage(url, RELAY_IMAGE_MAX_BYTES, true) : url;
 }
 
 function assertSeedanceVideoReferences(videoReferences: ReferenceVideo[]) {
