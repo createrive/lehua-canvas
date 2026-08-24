@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Button, Input, Modal, Slider } from "antd";
+import { Button, Input, Modal, Select, Slider } from "antd";
 import { Brush, Eraser, RotateCcw, WandSparkles, X } from "lucide-react";
 
 import { readImageMeta } from "@/lib/image-utils";
+import { modelOptionName } from "@/stores/use-config-store";
 
 export type CanvasImageMaskEditPayload = {
     prompt: string;
     maskDataUrl: string;
+    model: string;
 };
 
 type DrawMode = "paint" | "erase";
@@ -15,7 +17,7 @@ const defaultBrushSize = 100;
 const maskFillColor = "rgba(37, 99, 235, .38)";
 const maskBorderColor = "rgba(255, 255, 255, .72)";
 
-export function CanvasNodeMaskEditDialog({ dataUrl, open, onClose, onConfirm }: { dataUrl: string; open: boolean; onClose: () => void; onConfirm: (payload: CanvasImageMaskEditPayload) => void }) {
+export function CanvasNodeMaskEditDialog({ dataUrl, open, models = [], defaultModel = "", onClose, onConfirm }: { dataUrl: string; open: boolean; models?: string[]; defaultModel?: string; onClose: () => void; onConfirm: (payload: CanvasImageMaskEditPayload) => void }) {
     const maskCanvasRef = useRef<HTMLCanvasElement>(null);
     const previewCanvasRef = useRef<HTMLCanvasElement>(null);
     const drawingRef = useRef<{ active: boolean; last: { x: number; y: number } | null }>({ active: false, last: null });
@@ -23,16 +25,22 @@ export function CanvasNodeMaskEditDialog({ dataUrl, open, onClose, onConfirm }: 
     const [prompt, setPrompt] = useState("");
     const [brushSize, setBrushSize] = useState(defaultBrushSize);
     const [mode, setMode] = useState<DrawMode>("paint");
+    const [model, setModel] = useState(defaultModel);
     const [error, setError] = useState("");
+
+    // Masked edits fix quality=high and derive size from the source ratio, so model is the only free
+    // knob. Offer every image model plus the source's own model, even if it's no longer in the list.
+    const modelOptions = [...new Set([defaultModel, ...models].filter(Boolean))].map((value) => ({ value, label: modelOptionName(value) }));
 
     useEffect(() => {
         if (!open) return;
         setPrompt("");
         setBrushSize(defaultBrushSize);
         setMode("paint");
+        setModel(defaultModel);
         setError("");
         void readImageMeta(dataUrl).then(setImage);
-    }, [dataUrl, open]);
+    }, [dataUrl, defaultModel, open]);
 
     useEffect(() => {
         clearCanvas(maskCanvasRef.current);
@@ -95,7 +103,7 @@ export function CanvasNodeMaskEditDialog({ dataUrl, open, onClose, onConfirm }: 
         if (!nextPrompt) return setError("请输入修改要求");
         if (!canvas) return;
         if (!canvasHasPaint(canvas)) return setError("请先涂抹局部区域");
-        onConfirm({ prompt: nextPrompt, maskDataUrl: buildEditMask(canvas) });
+        onConfirm({ prompt: nextPrompt, maskDataUrl: buildEditMask(canvas), model });
     };
 
     return (
@@ -127,6 +135,13 @@ export function CanvasNodeMaskEditDialog({ dataUrl, open, onClose, onConfirm }: 
                         <h2 className="text-xl font-semibold">局部遮罩编辑</h2>
                         <div className="mt-2 text-sm opacity-60">{image ? `${image.width} x ${image.height}px` : "读取中"}</div>
                     </div>
+
+                    {modelOptions.length ? (
+                        <div className="space-y-2">
+                            <div className="text-sm font-medium opacity-75">模型</div>
+                            <Select className="w-full" value={model} onChange={setModel} options={modelOptions} popupMatchSelectWidth={false} />
+                        </div>
+                    ) : null}
 
                     <div className="grid grid-cols-2 gap-2">
                         <Button type={mode === "paint" ? "primary" : "default"} icon={<Brush className="size-4" />} onClick={() => setMode("paint")}>

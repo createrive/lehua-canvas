@@ -2,6 +2,7 @@
 
 ## Unreleased
 
++ [新增] gpt-image-2 支持透明背景，生图工作台与画布均可选择背景模式（自动/不透明/透明）。
 + [新增] 新增Codex App插件支持。
 + [修复] 修复前端 TypeScript 构建报错。
 + [调整] Docker 运行镜像改为 nginx 静态托管。

@@ -191,6 +191,7 @@ function configNodeOp(id: string, input: Record<string, unknown>, x: number, y: 
             model: input.model,
             size: input.size,
             quality: input.quality,
+            imageBackground: input.imageBackground,
             count: input.count,
             seconds: input.seconds,
             vquality: input.vquality,

@@ -280,6 +280,32 @@ function gptImageQuality(config: AiConfig) {
     return quality === "low" || quality === "medium" || quality === "high" ? quality : "high";
 }
 
+/**
+ * gpt-image-2 background mode: "transparent" cuts the area outside the subject to alpha=0,
+ * "opaque" forces a filled background. "auto" (or any other value) sends nothing and leaves the
+ * model's own default in place. Only gpt-image-2 accepts the parameter — nano-banana rejects it.
+ */
+function gptImageBackground(config: AiConfig) {
+    if (!isGptImage2Model(config)) return undefined;
+    const background = (config.imageBackground || "").trim().toLowerCase();
+    return background === "transparent" || background === "opaque" ? background : undefined;
+}
+
+/**
+ * Alpha only survives in a format that has an alpha channel, and the Firefly branch otherwise omits
+ * output_format entirely. Verified on gpt-image-2-4k: `background: transparent` alone comes back as
+ * PNG color type 2 (no alpha channel at all); pairing it with an explicit output_format returns
+ * color type 6 with real antialiased edges. Sent for every gpt-image-2 request regardless of the
+ * background mode — nano-banana is excluded, it does not accept the field.
+ *
+ * Note this is necessary but NOT sufficient: the cutout itself is best-effort upstream. Solid,
+ * closed-silhouette subjects come back as RGBA; wispy ones (fur, feather barbs, seed heads) come
+ * back as plain RGB with no channel at all. Hence the "未抠出透明" badge on the result surfaces.
+ */
+function usesExplicitOutputFormat(config: AiConfig) {
+    return isGptImage2Model(config);
+}
+
 // Per-tier maximum total pixels for gpt-image-2 (each is a perfect square: 1024²/2048²/2880²).
 const IMAGE_TIER_MAX_PIXELS: Record<string, number> = { "1K": 1048576, "2K": 4194304, "4K": 8294400 };
 
@@ -550,9 +576,15 @@ function buildEditFormData({
     }
     if (tier) {
         if (isGptImage2Model(requestConfig)) {
-            // gpt-image-2: explicit pixel size for the tier + quality knob.
-            const sized = gptImageTierSize(requestSize, tier);
-            if (sized) formData.set("size", sized);
+            // Pass the ratio through as `size` and let the platform fit it to the model's SKU budget
+            // (verified on 4K: size=1:1 -> 2880x2880, size=16:9 -> 3840x2160).
+            //
+            // Do NOT resolve it to explicit pixels here: /edits classifies an explicit size by its
+            // LONGEST EDGE, so 1K's own in-budget size for 9:16 — 720x1280, 921,600px, well under the
+            // 1024² budget — reads as 2K and is rejected with "is a fixed 1K SKU, but size requests
+            // 2K". Only 4K survived, because its long edge lands inside 4K's own class. /generations
+            // accepts those same pixels, so the mismatch is specific to the explicit form on /edits.
+            if (requestSize) formData.set("size", requestSize);
             formData.set("quality", gptImageQuality(requestConfig));
         } else {
             // nano-banana: the /edits endpoint honors `size` as an OpenAI-style ratio + resolution tier.
@@ -564,6 +596,9 @@ function buildEditFormData({
         if (quality) formData.set("quality", quality);
         if (requestSize) formData.set("size", requestSize);
     }
+    const background = gptImageBackground(requestConfig);
+    if (background) formData.set("background", background);
+    if (usesExplicitOutputFormat(requestConfig)) formData.set("output_format", IMAGE_OUTPUT_FORMAT);
     // Multi-image references repeat the `image` field — the API rejects `image[]`.
     files.forEach((file) => formData.append("image", file));
     if (maskFile) formData.set("mask", maskFile);
@@ -992,6 +1027,8 @@ async function postImageGenerationTask(requestConfig: AiConfig, prompt: string, 
                 : { ...(quality ? { quality } : {}), ...(requestSize ? { size: requestSize } : {}), ...(!useFireflyFields ? { output_format: IMAGE_OUTPUT_FORMAT } : {}) }),
             // gpt-image-2 async needs response_format=url (its 2K tier crashes on the relay's
             // b64_json default). nano-banana doesn't support response_format, so keep it narrow.
+            ...(gptImageBackground(requestConfig) ? { background: gptImageBackground(requestConfig) } : {}),
+            ...(usesExplicitOutputFormat(requestConfig) ? { output_format: IMAGE_OUTPUT_FORMAT } : {}),
             ...(useAsyncTask ? { async: true, stream: false, ...(useGptImage2Fields ? { response_format: "url" } : {}), ...(!useFireflyFields ? { output_compression: 100 } : {}) } : { response_format: "b64_json" }),
         },
         { headers: aiHeaders(requestConfig, "application/json"), signal: options?.signal },

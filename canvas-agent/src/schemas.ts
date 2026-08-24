@@ -57,6 +57,7 @@ const generationOptionsSchema = z.object({
     model: z.string().optional(),
     size: z.string().optional(),
     quality: z.string().optional(),
+    imageBackground: z.string().optional(),
     count: z.number().optional(),
     seconds: z.string().optional(),
     vquality: z.string().optional(),

@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, BookOpen, CheckSquare, ClipboardPaste, Download, FolderPlus, History, ImagePlus, LoaderCircle, PenLine, Plus, SlidersHorizontal, Sparkles, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, CheckSquare, ClipboardPaste, Download, FolderPlus, History, ImagePlus, LoaderCircle, PenLine, Plus, SlidersHorizontal, Sparkles, Trash2, TriangleAlert, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { App, Button, Checkbox, Drawer, Empty, Image, Input, Modal, Tag, Tooltip, Typography } from "antd";
 import localforage from "localforage";
@@ -9,6 +9,7 @@ import { ModelPicker } from "@/components/model-picker";
 import { PromptSelectDialog } from "@/components/prompts/prompt-select-dialog";
 import { AssetPickerModal, type InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
 import { canvasThemes } from "@/lib/canvas-theme";
+import { checkerboardStyle, imageHasAlpha } from "@/lib/image-alpha";
 import { imageReferenceLabel } from "@/lib/image-reference-prompt";
 import { modelOptionLabel, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { useThemeStore } from "@/stores/use-theme-store";
@@ -28,6 +29,8 @@ type GeneratedImage = {
     height: number;
     bytes: number;
     mimeType?: string;
+    /** Background mode this image was requested with, so the card can flag a cutout that never happened. */
+    requestedBackground?: string;
 };
 
 type GenerationResult = {
@@ -57,7 +60,7 @@ type GenerationLog = {
     thumbnails: string[];
 };
 
-type GenerationLogConfig = Pick<AiConfig, "model" | "imageModel" | "quality" | "size" | "count">;
+type GenerationLogConfig = Pick<AiConfig, "model" | "imageModel" | "quality" | "imageBackground" | "size" | "count">;
 
 type UpdateAiConfig = <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
 
@@ -270,9 +273,10 @@ export default function ImagePage() {
         setReferences(log.references || []);
         if (log.config.imageModel || log.model) updateConfig("imageModel", log.config.imageModel || log.model);
         if (log.config.quality) updateConfig("quality", log.config.quality);
+        if (log.config.imageBackground) updateConfig("imageBackground", log.config.imageBackground);
         if (log.config.size) updateConfig("size", log.config.size);
         if (log.config.count) updateConfig("count", log.config.count);
-        setResults(log.images.map((image) => ({ id: image.id, status: "success", image })));
+        setResults(log.images.map((image) => ({ id: image.id, status: "success", image: { ...image, requestedBackground: image.requestedBackground || log.config.imageBackground } })));
     };
 
     const buildRequestSnapshot = () => {
@@ -296,7 +300,7 @@ export default function ImagePage() {
             const image = result[0];
             if (!image) throw new Error("接口没有返回图片");
             const stored = await storeGeneratedImage(image.dataUrl);
-            const nextImage: GeneratedImage = { id: image.id, dataUrl: stored.url, storageKey: stored.storageKey, durationMs: performance.now() - itemStartedAt, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType };
+            const nextImage: GeneratedImage = { id: image.id, dataUrl: stored.url, storageKey: stored.storageKey, durationMs: performance.now() - itemStartedAt, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType, requestedBackground: snapshot.config.imageBackground };
             setResults((value) => updateResultAt(value, index, { status: "success", image: nextImage }));
             return nextImage;
         } catch (error) {
@@ -515,9 +519,36 @@ function ResultImageCard({
     onDownload: (image: GeneratedImage, index: number) => void | Promise<void>;
     onSaveAsset: (image: GeneratedImage, index: number) => void;
 }) {
+    const themeName = useThemeStore((state) => state.theme);
+    const [hasAlpha, setHasAlpha] = useState<boolean | undefined>(undefined);
+    // Same best-effort caveat as the canvas: `background: transparent` is a request, not a guarantee,
+    // and a failed cutout comes back as a plain RGB file with nothing in the response to say so.
+    const missingTransparency = image.requestedBackground === "transparent" && hasAlpha === false;
+
+    useEffect(() => {
+        let active = true;
+        setHasAlpha(undefined);
+        void imageHasAlpha(image.dataUrl).then((result) => {
+            if (active) setHasAlpha(result);
+        });
+        return () => {
+            active = false;
+        };
+    }, [image.dataUrl]);
+
     return (
         <div className="overflow-hidden rounded-lg border border-stone-200 bg-background dark:border-stone-800">
-            <Image src={image.dataUrl} alt={`生成结果 ${index + 1}`} className="aspect-square object-cover" />
+            <div className="relative" style={hasAlpha === true ? checkerboardStyle(themeName) : undefined}>
+                <Image src={image.dataUrl} alt={`生成结果 ${index + 1}`} className="aspect-square object-cover" />
+                {missingTransparency ? (
+                    <Tooltip title="这次请求要求了透明背景，但返回的图片没有透明通道——模型没能把主体抠出来。换更简单的单一主体，或去掉提示词里的环境光/背景描述后重试。">
+                        <div className="pointer-events-auto absolute left-2 top-2 z-10 flex h-7 items-center gap-1 rounded-full border border-stone-200 bg-white/90 px-2 text-[11px] font-medium text-stone-600 shadow-sm backdrop-blur-md dark:border-stone-700 dark:bg-stone-900/90 dark:text-stone-300">
+                            <TriangleAlert className="size-3.5 shrink-0 text-amber-600" />
+                            <span className="whitespace-nowrap">未抠出透明</span>
+                        </div>
+                    </Tooltip>
+                ) : null}
+            </div>
             <div className="space-y-2 border-t border-stone-200 px-3 py-2.5 dark:border-stone-800">
                 <div className="flex min-w-0 gap-x-2 gap-y-1 text-xs text-stone-500 dark:text-stone-400">
                     <span>
@@ -764,6 +795,7 @@ function normalizeLogConfig(log: Partial<GenerationLog>): GenerationLogConfig {
         model: log.config?.model || log.model || "",
         imageModel: log.config?.imageModel || log.model || "",
         quality: log.config?.quality || log.quality || "",
+        imageBackground: log.config?.imageBackground || "",
         size: log.config?.size || log.size || "",
         count: log.config?.count || String(log.imageCount || log.successCount || 1),
     };
@@ -812,6 +844,7 @@ function buildLog({
         model: config.model,
         imageModel: config.imageModel,
         quality: config.quality,
+        imageBackground: config.imageBackground,
         size: config.size,
         count: config.count,
     };

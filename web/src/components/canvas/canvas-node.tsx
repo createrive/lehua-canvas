@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { ChevronRight, Image as ImageIcon, Music2, RefreshCw, Star, Video } from "lucide-react";
+import { ChevronRight, Image as ImageIcon, Music2, RefreshCw, Star, TriangleAlert, Video } from "lucide-react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
+import { checkerboardStyle, imageHasAlpha } from "@/lib/image-alpha";
 import { formatBytes } from "@/lib/image-utils";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { CanvasResourceMentionTextarea } from "./canvas-resource-mention-textarea";
@@ -547,20 +548,51 @@ function ImageContent({
     onToggleBatch?: () => void;
     onSetBatchPrimary?: () => void;
 }) {
-    const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const themeName = useThemeStore((state) => state.theme);
+    const theme = canvasThemes[themeName];
     const isBatchChild = Boolean(node.metadata?.batchRootId);
+    const source = node.metadata!.content!;
+    const [hasAlpha, setHasAlpha] = useState<boolean | undefined>(undefined);
+    // The relay honors `background: transparent` on a best-effort basis: when the model fails to cut
+    // the subject out it drops the alpha channel entirely rather than returning an opaque RGBA, and
+    // nothing in the response says so. Comparing the request we made against what the pixels
+    // actually carry is the only way to surface it.
+    const missingTransparency = node.metadata?.imageBackground === "transparent" && hasAlpha === false;
+
+    // A transparent PNG is indistinguishable from a white-backed one against a light canvas, so back
+    // the ones that really carry alpha with a checkerboard — the standard "nothing here" convention.
+    useEffect(() => {
+        let active = true;
+        setHasAlpha(undefined);
+        void imageHasAlpha(source).then((result) => {
+            if (active) setHasAlpha(result);
+        });
+        return () => {
+            active = false;
+        };
+    }, [source]);
 
     return (
         <BatchFrame batchCount={isBatchRoot ? batchCount : 0} batchExpanded={batchExpanded} batchOpening={batchOpening} batchRecovering={batchRecovering} onToggleBatch={onToggleBatch}>
-            <div className="h-full w-full overflow-hidden rounded-3xl">
+            <div className="h-full w-full overflow-hidden rounded-3xl" style={hasAlpha === true ? checkerboardStyle(themeName) : undefined}>
                 <img
-                    src={node.metadata!.content!}
+                    src={source}
                     alt={node.title}
                     draggable={false}
                     onDragStart={(event) => event.preventDefault()}
                     className={`pointer-events-none block h-full w-full select-none ${node.metadata?.freeResize ? "object-fill" : "object-contain"}`}
                 />
             </div>
+            {missingTransparency ? (
+                <div
+                    className="pointer-events-auto absolute left-2.5 top-2.5 z-30 flex h-7 items-center gap-1 rounded-full border px-2 text-[11px] font-medium shadow-[0_6px_18px_rgba(15,23,42,.10)] backdrop-blur-md"
+                    style={{ background: `${theme.toolbar.panel}e6`, borderColor: `${theme.toolbar.border}cc`, color: theme.node.muted }}
+                    title="这次请求要求了透明背景，但返回的图片没有透明通道——模型没能把主体抠出来。换更简单的单一主体，或去掉提示词里的环境光/背景描述后重试。"
+                >
+                    <TriangleAlert className="size-3.5 shrink-0" style={{ color: "#d97706" }} />
+                    <span className="whitespace-nowrap">未抠出透明</span>
+                </div>
+            ) : null}
             {isBatchRoot ? (
                 <button
                     type="button"

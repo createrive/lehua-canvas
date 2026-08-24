@@ -23,6 +23,12 @@ const qualityOptions = [
     { value: "high", label: "高" },
 ];
 
+const backgroundOptions = [
+    { value: "auto", label: "自动" },
+    { value: "opaque", label: "不透明" },
+    { value: "transparent", label: "透明" },
+];
+
 function parseRatioInput(value: string) {
     const match = (value || "").trim().match(/^(\d+)\s*[:：]\s*(\d+)$/);
     if (!match) return null;
@@ -37,6 +43,11 @@ function isCustomRatio(size: string) {
     return Boolean(parseRatioInput(value)) && !aspectOptions.some((item) => item.value === value);
 }
 
+function normalizeBackgroundValue(background: string) {
+    const value = (background || "").trim().toLowerCase();
+    return value === "opaque" || value === "transparent" ? value : "auto";
+}
+
 function normalizeQualityValue(quality: string) {
     const value = (quality || "").trim().toLowerCase();
     return value === "low" || value === "medium" || value === "high" ? value : "high";
@@ -44,7 +55,7 @@ function normalizeQualityValue(quality: string) {
 
 type ImageSettingsPanelProps = {
     config: AiConfig;
-    onConfigChange: (key: "quality" | "size" | "count", value: string) => void;
+    onConfigChange: (key: "quality" | "size" | "count" | "imageBackground", value: string) => void;
     theme: CanvasTheme;
     showTitle?: boolean;
     className?: string;
@@ -60,6 +71,7 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
     const customActive = isCustomRatio(activeSize);
     const selectedAspect = customActive ? undefined : aspectOptions.find((item) => item.value === normalizedSize);
     const activeQuality = normalizeQualityValue(config.quality);
+    const activeBackground = normalizeBackgroundValue(config.imageBackground);
     // Only gpt-image-2 honors the quality knob and accepts arbitrary aspect ratios; nano-banana
     // is limited to a fixed whitelist. Each call site passes the current image model (canvas uses
     // config.model, the image page uses config.imageModel).
@@ -165,6 +177,21 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                                     {item.label}
                                 </OptionPill>
                             ))}
+                        </div>
+                    </div>
+                ) : null}
+                {isGptImage ? (
+                    <div className="space-y-2.5">
+                        <SettingTitle color={theme.node.muted}>背景</SettingTitle>
+                        <div className="grid grid-cols-3 gap-2.5">
+                            {backgroundOptions.map((item) => (
+                                <OptionPill key={item.value} selected={activeBackground === item.value} theme={theme} onClick={() => onConfigChange("imageBackground", item.value)}>
+                                    {item.label}
+                                </OptionPill>
+                            ))}
+                        </div>
+                        <div className="px-1 text-xs" style={{ color: theme.node.muted }}>
+                            {activeBackground === "transparent" ? "输出带透明通道的 PNG，适合图标、贴纸等单一主体" : activeBackground === "opaque" ? "始终填充实色背景" : "由模型决定，通常为不透明背景"}
                         </div>
                     </div>
                 ) : null}
