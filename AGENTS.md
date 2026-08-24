@@ -87,6 +87,34 @@
 - 提交完成后，给当前提交打最新版本号对应的 tag，例如 `v0.0.5`。
 - 发版本流程中不要执行编译、测试或构建，除非用户明确要求。
 
+## 线上部署方式
+
+线上站点 **不走 GitHub，也不走 Render**（`render.yaml` 的 `autoDeployTrigger` 是关的，`.github/workflows/docker-image.yml` 只在 `v*` tag 时构建镜像）。实际方式是**从本地用 wrangler 直传 Cloudflare Pages**，Pages 项目的 Git Provider 是 `No`。
+
+| 项 | 值 |
+| --- | --- |
+| Pages 项目名 | `lehua-canvas` |
+| 正式域名 | `canvas.lehua.chat`（另有 `lehua-canvas.pages.dev`） |
+| Cloudflare 账号 ID | `<账号 ID>` |
+| 部署目录 | `web/dist` |
+| Functions | 仓库根目录 `functions/`（`image-proxy`、`prompt-source`），wrangler 自动打包 |
+
+部署两步：
+
+```bash
+cd web && npm run build          # 产物在 web/dist
+```
+
+```bash
+CLOUDFLARE_ACCOUNT_ID=<账号 ID> npx wrangler pages deploy web/dist --project-name lehua-canvas --branch main --commit-dirty=true
+```
+
+注意事项：
+
+- **`CLOUDFLARE_ACCOUNT_ID` 不能省。** 缺了它 wrangler 会在"列出账号"这步失败，并误报成 `authentication may have expired / Try running wrangler login`。凭据其实是好的（`~/.wrangler/config/default.toml` 里有 refresh_token，scopes 含 `pages:write`、`offline_access`），**不需要重新登录**，加上账号 ID 即可。
+- `--commit-dirty=true` 表示部署与 git 状态无关，工作区脏也能发；本仓库是 fork，本地 main 与 `origin/main` 长期分叉，**推不推 GitHub 都不影响线上**。
+- 验证是否发布成功：比对 `web/dist/assets/` 的文件名 hash 与 `curl -s https://canvas.lehua.chat/ | grep -oE 'assets/index-[A-Za-z0-9_-]+\.(js|css)'` 的结果是否一致。
+
 ## 项目注意事项
 
 - 当前画布项目和“我的素材”主要保存在浏览器本地，不要在文档中误写成已支持云同步。
