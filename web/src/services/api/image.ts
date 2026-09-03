@@ -258,8 +258,8 @@ function isGptImage2Model(config: AiConfig) {
     return (config.model || config.imageModel || "").toLowerCase().includes("gpt-image-2");
 }
 
-// The Adobe Firefly async families on this relay (gpt-image-2-*, nano-banana-*) share the same
-// call convention: async + aspect_ratio + image_size tier, result fetched via the /content endpoint.
+// The Adobe Firefly async families on this relay (gpt-image-2-*, nano-banana-*) share the same call
+// convention: async task, tier read off the model name, result fetched via the /content endpoint.
 function isFireflyImageModel(config: AiConfig) {
     const model = (config.model || config.imageModel || "").toLowerCase();
     return model.includes("gpt-image-2") || model.includes("nano-banana");
@@ -370,9 +370,10 @@ function imageRequestCount(config: AiConfig, n: number) {
 }
 
 /**
- * Resolution tier for the Firefly async models (…-1k/-2k/-4k). The tier drives
- * output_resolution/image_size; a family without a tier suffix returns undefined and
- * falls back to the OpenAI-style `size` ratio path.
+ * Resolution tier for the Firefly async models (…-1k/-2k/-4k). On the JSON path the tier is implied
+ * by the model name and only selects how `size` is expressed; the multipart /edits form still sends
+ * it as output_resolution. A family without a tier suffix returns undefined and falls back to the
+ * OpenAI-style `size` ratio path.
  */
 function imageResolutionTier(config: AiConfig): "1K" | "2K" | "4K" | undefined {
     if (!isFireflyImageModel(config)) return undefined;
@@ -1153,11 +1154,7 @@ function parseGeminiImagePayload(payload: GeminiPayload) {
     return images;
 }
 
-/**
- * Unified image task on POST /images/generations. `imageDataUrls` is empty for text-to-image;
- * for JSON image-to-image (gpt-image-2-4k) it carries the reference images as data URIs, which
- * the endpoint honors together with `aspect_ratio` — unlike multipart /edits.
- */
+/** The size/quality fields each model family accepts, per its own model page. */
 function imageGenerationModelFields(requestConfig: AiConfig, requestSize: string | undefined, quality: string | undefined) {
     // Midjourney: the whitelisted ratio goes in `size` verbatim and the tier lives in the model name,
     // so no pixel math and no output_resolution/image_size — the docs call those out as rejected.
@@ -1168,42 +1165,52 @@ function imageGenerationModelFields(requestConfig: AiConfig, requestSize: string
             ? // gpt-image-2 -1k/-2k/-4k: convert the ratio to an explicit `size` within the tier's
               // pixel budget, plus the quality knob. (aspect_ratio is unreliable upstream.)
               { ...(gptImageTierSize(requestSize, tier) ? { size: gptImageTierSize(requestSize, tier) } : {}), quality: gptImageQuality(requestConfig) }
-            : // nano-banana: aspect_ratio + image_size/output_resolution tier (no quality param).
-              { ...(requestSize ? { aspect_ratio: requestSize } : {}), output_resolution: tier, image_size: tier };
+            : // nano-banana: a whitelisted ratio in `size`, with the tier read off the model name.
+              // aspect_ratio / image_size / output_resolution are named in the unified contract as
+              // fields that are NOT part of it, so none of them may be sent.
+              { ...(requestSize ? { size: requestSize } : {}) };
     }
     // Tier-less gpt-image-2: `size` IS the ratio — no tier budget, no pixel math, no quality.
     if (isGptImage2RatioModel(requestConfig)) return { ...(requestSize ? { size: requestSize } : {}) };
     return { ...(quality ? { quality } : {}), ...(requestSize ? { size: requestSize } : {}), ...(!isFireflyImageModel(requestConfig) ? { output_format: IMAGE_OUTPUT_FORMAT } : {}) };
 }
 
-async function postImageGenerationTask(requestConfig: AiConfig, prompt: string, imageDataUrls: string[], n: number, options?: RequestOptions) {
+/**
+ * Unified JSON image task. The endpoint follows the payload, per the relay's unified contract: a
+ * request carrying reference images is an edit and goes to /images/edits, everything else is a plain
+ * generation on /images/generations. The async task is then polled on whichever endpoint created it.
+ *
+ * `imageDataUrls` carries the references as data URIs, which the relay accepts alongside the
+ * documented HTTPS URL form — this app keeps its images in the browser, so it has no URL to hand over.
+ */
+async function postImageTask(requestConfig: AiConfig, prompt: string, imageDataUrls: string[], n: number, options?: RequestOptions) {
+    const kind: ImageTaskKind = imageDataUrls.length ? "edits" : "generations";
     const quality = resolveImageQualityForRequest(requestConfig, normalizeQuality(requestConfig.quality));
     const useAsyncTask = shouldUseAsyncImageTask(requestConfig);
     const requestSize = useAsyncTask ? asyncRequestSize(requestConfig, quality) : resolveRequestSize(quality, requestConfig.size);
     const useFireflyFields = isFireflyImageModel(requestConfig);
-    // response_format=url is what the relay recommends for both families: gpt-image-2's 2K tier
-    // crashes on the b64_json default, and Midjourney's four results are re-hosted URLs anyway.
-    // nano-banana is the exception — it rejects the field.
-    const useUrlResponseFormat = isGptImage2Model(requestConfig) || isMidjourneyImageModel(requestConfig);
+    // response_format=url is the contract's recommendation and every one of these model pages lists
+    // it: gpt-image-2's 2K tier crashes on the b64_json default, Midjourney's four results are
+    // re-hosted URLs anyway, and nano-banana's page recommends it too.
+    const useUrlResponseFormat = isFireflyImageModel(requestConfig) || isMidjourneyImageModel(requestConfig);
     const useOpenAiAsyncExtras = !useFireflyFields && !isMidjourneyImageModel(requestConfig);
     const response = await axios.post<ImageApiResponse>(
-        aiApiUrl(requestConfig, "/images/generations"),
+        aiApiUrl(requestConfig, `/images/${kind}`),
         {
             model: requestConfig.model,
             prompt: withSystemPrompt(requestConfig, prompt),
             n: imageRequestCount(requestConfig, n),
             ...(imageDataUrls.length ? { images: imageDataUrls } : {}),
             ...imageGenerationModelFields(requestConfig, requestSize, quality),
-            // gpt-image-2 async needs response_format=url (its 2K tier crashes on the relay's
-            // b64_json default). nano-banana and Midjourney don't support response_format, so keep
-            // it narrow — same for background/output_format/output_compression.
+            // background / output_format are "仅模型页列出时可用", and only gpt-image-2 lists them.
+            // `stream` does not appear in the contract's field table at all, so it is no longer sent.
             ...(gptImageBackground(requestConfig) ? { background: gptImageBackground(requestConfig) } : {}),
             ...(usesExplicitOutputFormat(requestConfig) ? { output_format: IMAGE_OUTPUT_FORMAT } : {}),
-            ...(useAsyncTask ? { async: true, stream: false, ...(useUrlResponseFormat ? { response_format: "url" } : {}) , ...(useOpenAiAsyncExtras ? { output_compression: 100 } : {}) } : { response_format: "b64_json" }),
+            ...(useAsyncTask ? { async: true, ...(useUrlResponseFormat ? { response_format: "url" } : {}), ...(useOpenAiAsyncExtras ? { output_compression: 100 } : {}) } : { response_format: "b64_json" }),
         },
         { headers: aiHeaders(requestConfig, "application/json"), signal: options?.signal },
     );
-    return useAsyncTask ? parseImageOrPollTask(response.data, requestConfig, "generations", options) : parseImagePayload(response.data);
+    return useAsyncTask ? parseImageOrPollTask(response.data, requestConfig, kind, options) : parseImagePayload(response.data);
 }
 
 export async function requestGeneration(config: AiConfig, prompt: string, options?: RequestOptions) {
@@ -1217,7 +1224,7 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
         }
     }
     try {
-        return await postImageGenerationTask(requestConfig, prompt, [], n, options);
+        return await postImageTask(requestConfig, prompt, [], n, options);
     } catch (error) {
         throw new Error(readAxiosError(error, "请求失败"));
     }
@@ -1242,11 +1249,12 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
         throw new Error(`Midjourney 最多支持 ${MIDJOURNEY_MAX_REFERENCE_IMAGES} 张参考图，请减少参考图数量`);
     }
     try {
-        // Firefly gpt-image-2 (tier-less and 1K/2K/4K) and Midjourney reference edits without a mask →
-        // unified JSON /generations with images[] (honors the ratio, unlike multipart /edits).
+        // Firefly (gpt-image-2 tier-less and 1K/2K/4K, nano-banana) and Midjourney reference edits
+        // without a mask → unified JSON /images/edits with images[]. Masked edits stay on the
+        // multipart form below, which has to pair the source and the mask as files.
         if (usesUnifiedImageJson(requestConfig) && !mask) {
             const imageDataUrls = await Promise.all(references.map(async (image) => compressReferenceImage(await imageToDataUrl(image))));
-            return await postImageGenerationTask(requestConfig, requestPrompt, imageDataUrls, n, options);
+            return await postImageTask(requestConfig, requestPrompt, imageDataUrls, n, options);
         }
         const quality = resolveImageQualityForRequest(requestConfig, normalizeQuality(config.quality));
         const useAsyncTask = shouldUseAsyncImageTask(requestConfig);

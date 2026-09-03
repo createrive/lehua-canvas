@@ -32,3 +32,8 @@ description: 当前版本已实现但仍需人工验证的变更项
 - Midjourney 限制：不支持蒙版局部编辑，选中时直接提示改用 gpt-image-2；参考图最多 5 张，超出直接提示。参考图生图通过 `images[]` 传 data URI，需用真实渠道确认是否必须改传 HTTPS URL。
 - 图片生成：无档位后缀的 `gpt-image-2` SKU 的 `size` 直接发比例、由平台决定像素，且不再发 `quality`，画质面板仅对 `-1k` / `-2k` / `-4k` 显示；该 SKU 的参考图生图改走 `/images/generations` 的 `images[]`。
 - 透明背景提示：「未抠出透明」徽标仅对真正接受 `background` 参数的 gpt-image-2 记录，nano-banana 与 Midjourney 不再因配置里残留的「透明」而每张图误报。
+- 图片生成接口对齐统一契约：带参考图但无蒙版的请求改由 `POST /v1/images/edits` 提交（原先走 `/v1/images/generations` + `images[]`），异步任务随之在 `/v1/images/edits/{task_id}` 轮询；参考图仍以 data URI 放在 `images[]` 里。需验证 gpt-image-2 全系、nano-banana 和 Midjourney 的图生图。
+- nano-banana 参数对齐：不再发送统一契约点名的 `aspect_ratio` / `image_size` / `output_resolution`，改为按模型页只发比例 `size`，档位由模型名决定；同时补上推荐的 `response_format: url`。文生图和图生图都受影响，建议先单独验证文生图。
+- 所有 JSON 生图请求不再发送不在契约字段表内的 `stream`。
+- 蒙版局部编辑（画布局部编辑）保持原样未改动：仍走 multipart `POST /v1/images/edits`，尺寸取原图真实比例而非面板选择的比例。
+- 待观察：gpt-image-2 带档位（-1k / -2k / -4k）的无蒙版图生图仍按文生图的方式把比例换算成显式像素后发送。历史记录显示 `/edits` 会按最长边给显式尺寸分档，1k / 2k 可能报 `is a fixed 1K SKU, but size requests 2K`，**请优先用 1k 或 2k 验证**，4k 不足以覆盖；若失败改为直接发比例。
