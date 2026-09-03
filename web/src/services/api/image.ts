@@ -228,15 +228,20 @@ function parseImagePayload(payload: ImageApiResponse) {
 
 function shouldUseAsyncImageTask(config: AiConfig) {
     const baseUrl = config.baseUrl.toLowerCase();
-    return baseUrl.includes("cangyuansuanli.cn") || isFireflyImageModel(config);
+    return baseUrl.includes("cangyuansuanli.cn") || isFireflyImageModel(config) || isMidjourneyImageModel(config);
 }
 
 function resolveImageQualityForRequest(config: AiConfig, quality: string | undefined) {
-    if (isFireflyImageModel(config)) return undefined;
+    // Firefly and Midjourney both build their own quality field; the generic low/medium/high value
+    // would be rejected by Midjourney (standard|raw) and ignored by Firefly.
+    if (isFireflyImageModel(config) || isMidjourneyImageModel(config)) return undefined;
     return quality;
 }
 
 function asyncRequestSize(config: AiConfig, quality: string | undefined) {
+    if (isMidjourneyImageModel(config)) {
+        return midjourneyRequestSize(config.size);
+    }
     if (isFireflyImageModel(config)) {
         return normalizeModelRatioSize(config.size);
     }
@@ -261,6 +266,110 @@ function isFireflyImageModel(config: AiConfig) {
 }
 
 /**
+ * Midjourney 8.2 (`midjourney-8.2-1k` / `-2k`). Async like the Firefly families, but a different
+ * parameter contract on every axis:
+ *  - `size` is an aspect ratio from a fixed whitelist and must never be pixels; the resolution tier
+ *    is carried by the model name alone (no output_resolution / image_size).
+ *  - `quality` is standard | raw, not the low/medium/high scale.
+ *  - `n` is pinned to 1, yet one submission always renders 4 images returned as 4 `data[].url`.
+ *  - No background / output_format / response_format knobs.
+ */
+function isMidjourneyImageModel(config: AiConfig) {
+    return (config.model || config.imageModel || "").toLowerCase().includes("midjourney");
+}
+
+// Midjourney's supported ratios — the published list plus 5:4 / 4:5 and 9:21, all confirmed with the
+// relay. A ratio outside this set (a custom 7:3, a stored "1024x1024") still has to be snapped.
+const MIDJOURNEY_RATIO_OPTIONS = [
+    { value: "21:9", width: 21, height: 9 },
+    { value: "16:9", width: 16, height: 9 },
+    { value: "3:2", width: 3, height: 2 },
+    { value: "4:3", width: 4, height: 3 },
+    { value: "5:4", width: 5, height: 4 },
+    { value: "1:1", width: 1, height: 1 },
+    { value: "4:5", width: 4, height: 5 },
+    { value: "3:4", width: 3, height: 4 },
+    { value: "2:3", width: 2, height: 3 },
+    { value: "9:16", width: 9, height: 16 },
+    { value: "9:21", width: 9, height: 21 },
+];
+
+// Max references per submission, per the model plaza docs for `images[]`.
+const MIDJOURNEY_MAX_REFERENCE_IMAGES = 5;
+
+/**
+ * Midjourney renders exactly this many images per submission and `n` cannot be lowered, so the
+ * surfaces that ask for N images fill their slots in groups of 4 from a single request instead of
+ * paying for a whole 4-image submission per slot.
+ */
+export const MIDJOURNEY_IMAGES_PER_REQUEST = 4;
+
+/** Model-name test for the surfaces that only hold the (possibly channel-prefixed) model string. */
+export function isMidjourneyModel(model: string) {
+    return (model || "").toLowerCase().includes("midjourney");
+}
+
+/**
+ * Whether the model accepts a `background` parameter at all — only gpt-image-2 does (see
+ * gptImageBackground). The result surfaces record the requested background to flag "transparent was
+ * asked for but no alpha channel came back"; without this test a stale "transparent" left in the
+ * config would put that warning on every Midjourney / nano-banana image, whose requests never carry
+ * the parameter in the first place.
+ */
+export function supportsImageBackground(model: string) {
+    return (model || "").toLowerCase().includes("gpt-image-2");
+}
+
+/**
+ * How many result slots the configured count asks for. For Midjourney the count is a number of
+ * SUBMISSIONS, not of images — one submission always renders 4 — so it opens four slots each. Every
+ * other model counts images directly, one per request.
+ */
+export function imageResultSlotCount(count: number, model: string) {
+    return isMidjourneyModel(model) ? count * MIDJOURNEY_IMAGES_PER_REQUEST : count;
+}
+
+/** Slot indexes grouped into the batches a single request can fill (one slot per batch by default). */
+export function imageRequestBatches(count: number, model: string) {
+    const size = isMidjourneyModel(model) ? MIDJOURNEY_IMAGES_PER_REQUEST : 1;
+    return Array.from({ length: Math.ceil(count / size) }, (_, batch) => Array.from({ length: Math.min(size, count - batch * size) }, (_, offset) => batch * size + offset));
+}
+
+/**
+ * Midjourney `size`: a whitelisted ratio, never pixels. "auto" sends nothing and leaves the model's
+ * own 9:16 default in place; anything else (a stored "1024x1024", a leftover 7:3 custom ratio, the
+ * 5:4 preset) is snapped to the nearest supported ratio instead of being rejected upstream.
+ */
+function midjourneyRequestSize(size: string) {
+    const value = (size || "").trim().toLowerCase();
+    if (!value || value === "auto") return undefined;
+    if (MIDJOURNEY_RATIO_OPTIONS.some((item) => item.value === value)) return value;
+    const dimensions = parseImageDimensions(value);
+    const parts = value.split(":");
+    const ratio = dimensions ? dimensions.width / dimensions.height : Number(parts[0]) / Number(parts[1]);
+    if (!Number.isFinite(ratio) || ratio <= 0) return undefined;
+    return MIDJOURNEY_RATIO_OPTIONS.reduce(
+        (best, item) => {
+            const distance = Math.abs(item.width / item.height - ratio);
+            return distance < best.distance ? { value: item.value, distance } : best;
+        },
+        { value: "1:1", distance: Number.POSITIVE_INFINITY },
+    ).value;
+}
+
+// Midjourney quality gear: "raw" leans on literal photographic detail, "standard" is the default
+// look. A value left over from a low/medium/high model must not be forwarded.
+function midjourneyQuality(config: AiConfig) {
+    return (config.quality || "").trim().toLowerCase() === "raw" ? "raw" : "standard";
+}
+
+// Both the tiered Firefly SKUs and Midjourney render exactly one submission per call: `n` may not be
+// raised (Midjourney returns its 4 images from that single n=1 submission).
+function imageRequestCount(config: AiConfig, n: number) {
+    return imageResolutionTier(config) || isMidjourneyImageModel(config) ? 1 : n;
+}
+
+/**
  * Resolution tier for the Firefly async models (…-1k/-2k/-4k). The tier drives
  * output_resolution/image_size; a family without a tier suffix returns undefined and
  * falls back to the OpenAI-style `size` ratio path.
@@ -272,6 +381,22 @@ function imageResolutionTier(config: AiConfig): "1K" | "2K" | "4K" | undefined {
     if (model.includes("2k")) return "2K";
     if (model.includes("1k")) return "1K";
     return undefined;
+}
+
+/**
+ * The tier-less `gpt-image-2` SKU. Same call convention as its -1k/-2k/-4k siblings, minus two
+ * things: `size` carries the aspect ratio itself ("1:1" / "3:2" / "2:3" / "auto") and the platform
+ * picks the pixels for us — so the ratio must NOT be resolved to explicit dimensions — and there is
+ * no `quality` knob at all (the settings panel hides it for this model).
+ */
+function isGptImage2RatioModel(config: AiConfig) {
+    return isGptImage2Model(config) && !imageResolutionTier(config);
+}
+
+// Both gpt-image-2 shapes, nano-banana and Midjourney go through the unified JSON
+// /images/generations task (it honors reference images via `images[]`, unlike multipart /edits).
+function usesUnifiedImageJson(config: AiConfig) {
+    return Boolean(imageResolutionTier(config)) || isGptImage2RatioModel(config) || isMidjourneyImageModel(config);
 }
 
 // gpt-image-2 detail-rendering quality (independent of resolution): low/medium/high, default high.
@@ -377,7 +502,8 @@ async function maskEditRequestSize(config: AiConfig, quality: string | undefined
     const ratio = await sourceImageRatio(source);
     if (!ratio) return undefined;
     // Tier families (gpt-image-2 / nano-banana): buildEditFormData fits the ratio to the tier budget.
-    if (imageResolutionTier(config)) return ratio;
+    // Tier-less gpt-image-2 takes the ratio verbatim and resolves the pixels upstream.
+    if (imageResolutionTier(config) || isGptImage2RatioModel(config)) return ratio;
     // OpenAI-style /edits: resolve to explicit pixels; degrade gracefully for >3:1 or invalid ratios.
     try {
         return resolveRequestSize(quality, ratio);
@@ -444,11 +570,19 @@ function shouldFetchTaskContentImage(config: AiConfig) {
     // All Firefly families expose the finished image over the HTTPS /content endpoint. Their
     // data[].url can point to a host the browser (mixed content) / CF proxy (403) can't reach,
     // so we always download via /content.
+    //
+    // Midjourney is deliberately excluded: /content serves a single file, but one submission returns
+    // four images, so its data[].url list (already re-hosted by the platform) is the only complete
+    // result — collapsing it to /content would silently drop three of the four.
     return isFireflyImageModel(config);
 }
 
 function imageTaskMaxAttempts(config: AiConfig) {
-    return isGptImage24kModel(config) ? 360 : 120;
+    // 4K and the tier-less SKU render at the model's own (unbounded) resolution, so give them the
+    // long budget; the 1K/2K tiers and nano-banana finish well inside 4 minutes.
+    // Midjourney queues behind the shared pool and regularly takes several minutes, so it shares the
+    // long budget with 4K and the tier-less SKU; the 1K/2K tiers and nano-banana finish inside 4 min.
+    return isGptImage24kModel(config) || isGptImage2RatioModel(config) || isMidjourneyImageModel(config) ? 360 : 120;
 }
 
 function normalizeModelRatioSize(size: string) {
@@ -478,9 +612,21 @@ async function parseImageOrPollTask(payload: ImageApiResponse, config: AiConfig,
     return pollImageTask(config, kind, payload.id, options);
 }
 
+/**
+ * Terminal task states. The relay does not normalise these across model families: the OpenAI-style
+ * families report "failed", while the Midjourney ones pass through MJ's own vocabulary
+ * (SUBMITTED / IN_PROGRESS / SUCCESS / FAILURE). An unlisted terminal state is the worst case — it
+ * reads as "still queued", so the poll burns its whole budget and reports a timeout for a task that
+ * died in the first few seconds.
+ */
+const IMAGE_TASK_FAILED_STATUSES = ["failed", "failure", "fail", "error", "cancelled", "canceled", "rejected", "moderated", "banned", "expired", "timeout", "timed_out"];
+const IMAGE_TASK_SUCCESS_STATUSES = ["completed", "succeeded", "success", "finished", "done"];
+
 async function pollImageTask(config: AiConfig, kind: ImageTaskKind, taskId: string, options?: RequestOptions) {
     const url = aiApiUrl(config, `/images/${kind}/${taskId}`);
     const maxAttempts = imageTaskMaxAttempts(config);
+    let lastStatus = "";
+    let lastProgress = "";
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
         if (options?.signal?.aborted) throw new DOMException("Aborted", "AbortError");
         const response = await axios.get<ImageApiResponse>(url, {
@@ -495,18 +641,23 @@ async function pollImageTask(config: AiConfig, kind: ImageTaskKind, taskId: stri
             return contentImage ? [contentImage] : images;
         }
         const status = (response.data.status || "").toLowerCase();
+        lastStatus = response.data.status || lastStatus;
+        lastProgress = response.data.progress || lastProgress;
         const upstreamMessage = imagePayloadMessage(response.data);
-        if (["failed", "error", "cancelled", "canceled"].includes(status) || upstreamMessage) {
-            throw new Error(response.data.error?.message || response.data.msg || upstreamMessage || "图片生成失败");
+        if (IMAGE_TASK_FAILED_STATUSES.includes(status) || upstreamMessage) {
+            throw new Error(response.data.error?.message || response.data.msg || upstreamMessage || `图片生成失败${status ? `（${response.data.status}）` : ""}`);
         }
-        if (["completed", "succeeded", "success"].includes(status)) {
+        if (IMAGE_TASK_SUCCESS_STATUSES.includes(status)) {
             const contentImage = shouldFetchTaskContentImage(config) ? await fetchTaskContentImage(config, taskId, options) : null;
             if (contentImage) return [contentImage];
-            if (isGptImage24kModel(config)) throw new Error("图片任务已完成，但接口没有返回图片 URL");
+            if (isGptImage24kModel(config) || isMidjourneyImageModel(config)) throw new Error("图片任务已完成，但接口没有返回图片 URL");
         }
         await wait(2000, options?.signal);
     }
-    throw new Error("图片生成超时，请稍后重试");
+    // Name the last state the task reported. Without it a timeout is indistinguishable between "the
+    // queue really is that slow" and "we never recognised the state the task ended in".
+    const lastState = [lastStatus && `状态 ${lastStatus}`, lastProgress && `进度 ${lastProgress}`].filter(Boolean).join("，");
+    throw new Error(`图片生成超时，请稍后重试${lastState ? `（最后${lastState}）` : "（接口始终没有返回任务状态）"}`);
 }
 
 async function fetchTaskContentImage(config: AiConfig, taskId: string, options?: RequestOptions) {
@@ -565,12 +716,12 @@ function buildEditFormData({
     const formData = new FormData();
     formData.set("model", requestConfig.model);
     formData.set("prompt", withSystemPrompt(requestConfig, requestPrompt));
-    formData.set("n", String(tier ? 1 : n));
+    formData.set("n", String(imageRequestCount(requestConfig, n)));
     if (useAsyncTask) {
         formData.set("async", "true");
         formData.set("stream", "false");
-        // Match the JSON path: gpt-image-2 async needs response_format=url (2K crashes otherwise).
-        if (isGptImage2Model(requestConfig)) formData.set("response_format", "url");
+        // Match the JSON path: gpt-image-2 and Midjourney both want response_format=url.
+        if (isGptImage2Model(requestConfig) || isMidjourneyImageModel(requestConfig)) formData.set("response_format", "url");
     } else {
         formData.set("response_format", "b64_json");
     }
@@ -591,6 +742,10 @@ function buildEditFormData({
             if (requestSize) formData.set("size", requestSize);
             formData.set("output_resolution", tier);
         }
+    } else if (isGptImage2RatioModel(requestConfig)) {
+        // Tier-less gpt-image-2: `size` IS the ratio (no pixel math) — the platform sizes its own SKU.
+        // No `quality` — this SKU doesn't take one.
+        if (requestSize) formData.set("size", requestSize);
     } else {
         if (!isFireflyImageModel(requestConfig)) formData.set("output_format", IMAGE_OUTPUT_FORMAT);
         if (quality) formData.set("quality", quality);
@@ -1003,33 +1158,48 @@ function parseGeminiImagePayload(payload: GeminiPayload) {
  * for JSON image-to-image (gpt-image-2-4k) it carries the reference images as data URIs, which
  * the endpoint honors together with `aspect_ratio` — unlike multipart /edits.
  */
+function imageGenerationModelFields(requestConfig: AiConfig, requestSize: string | undefined, quality: string | undefined) {
+    // Midjourney: the whitelisted ratio goes in `size` verbatim and the tier lives in the model name,
+    // so no pixel math and no output_resolution/image_size — the docs call those out as rejected.
+    if (isMidjourneyImageModel(requestConfig)) return { ...(requestSize ? { size: requestSize } : {}), quality: midjourneyQuality(requestConfig) };
+    const tier = imageResolutionTier(requestConfig);
+    if (tier) {
+        return isGptImage2Model(requestConfig)
+            ? // gpt-image-2 -1k/-2k/-4k: convert the ratio to an explicit `size` within the tier's
+              // pixel budget, plus the quality knob. (aspect_ratio is unreliable upstream.)
+              { ...(gptImageTierSize(requestSize, tier) ? { size: gptImageTierSize(requestSize, tier) } : {}), quality: gptImageQuality(requestConfig) }
+            : // nano-banana: aspect_ratio + image_size/output_resolution tier (no quality param).
+              { ...(requestSize ? { aspect_ratio: requestSize } : {}), output_resolution: tier, image_size: tier };
+    }
+    // Tier-less gpt-image-2: `size` IS the ratio — no tier budget, no pixel math, no quality.
+    if (isGptImage2RatioModel(requestConfig)) return { ...(requestSize ? { size: requestSize } : {}) };
+    return { ...(quality ? { quality } : {}), ...(requestSize ? { size: requestSize } : {}), ...(!isFireflyImageModel(requestConfig) ? { output_format: IMAGE_OUTPUT_FORMAT } : {}) };
+}
+
 async function postImageGenerationTask(requestConfig: AiConfig, prompt: string, imageDataUrls: string[], n: number, options?: RequestOptions) {
     const quality = resolveImageQualityForRequest(requestConfig, normalizeQuality(requestConfig.quality));
     const useAsyncTask = shouldUseAsyncImageTask(requestConfig);
     const requestSize = useAsyncTask ? asyncRequestSize(requestConfig, quality) : resolveRequestSize(quality, requestConfig.size);
-    const useGptImage2Fields = isGptImage2Model(requestConfig);
     const useFireflyFields = isFireflyImageModel(requestConfig);
-    const tier = imageResolutionTier(requestConfig);
+    // response_format=url is what the relay recommends for both families: gpt-image-2's 2K tier
+    // crashes on the b64_json default, and Midjourney's four results are re-hosted URLs anyway.
+    // nano-banana is the exception — it rejects the field.
+    const useUrlResponseFormat = isGptImage2Model(requestConfig) || isMidjourneyImageModel(requestConfig);
+    const useOpenAiAsyncExtras = !useFireflyFields && !isMidjourneyImageModel(requestConfig);
     const response = await axios.post<ImageApiResponse>(
         aiApiUrl(requestConfig, "/images/generations"),
         {
             model: requestConfig.model,
             prompt: withSystemPrompt(requestConfig, prompt),
-            n: tier ? 1 : n,
+            n: imageRequestCount(requestConfig, n),
             ...(imageDataUrls.length ? { images: imageDataUrls } : {}),
-            ...(tier
-                ? useGptImage2Fields
-                    ? // gpt-image-2: convert the ratio to an explicit `size` within the tier's pixel
-                      // budget, plus the quality knob. (aspect_ratio is unreliable upstream.)
-                      { ...(gptImageTierSize(requestSize, tier) ? { size: gptImageTierSize(requestSize, tier) } : {}), quality: gptImageQuality(requestConfig) }
-                    : // nano-banana: aspect_ratio + image_size/output_resolution tier (no quality param).
-                      { ...(requestSize ? { aspect_ratio: requestSize } : {}), output_resolution: tier, image_size: tier }
-                : { ...(quality ? { quality } : {}), ...(requestSize ? { size: requestSize } : {}), ...(!useFireflyFields ? { output_format: IMAGE_OUTPUT_FORMAT } : {}) }),
+            ...imageGenerationModelFields(requestConfig, requestSize, quality),
             // gpt-image-2 async needs response_format=url (its 2K tier crashes on the relay's
-            // b64_json default). nano-banana doesn't support response_format, so keep it narrow.
+            // b64_json default). nano-banana and Midjourney don't support response_format, so keep
+            // it narrow — same for background/output_format/output_compression.
             ...(gptImageBackground(requestConfig) ? { background: gptImageBackground(requestConfig) } : {}),
             ...(usesExplicitOutputFormat(requestConfig) ? { output_format: IMAGE_OUTPUT_FORMAT } : {}),
-            ...(useAsyncTask ? { async: true, stream: false, ...(useGptImage2Fields ? { response_format: "url" } : {}), ...(!useFireflyFields ? { output_compression: 100 } : {}) } : { response_format: "b64_json" }),
+            ...(useAsyncTask ? { async: true, stream: false, ...(useUrlResponseFormat ? { response_format: "url" } : {}) , ...(useOpenAiAsyncExtras ? { output_compression: 100 } : {}) } : { response_format: "b64_json" }),
         },
         { headers: aiHeaders(requestConfig, "application/json"), signal: options?.signal },
     );
@@ -1065,10 +1235,16 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
             throw new Error(readAxiosError(error, "请求失败"));
         }
     }
+    // Midjourney has no inpainting endpoint: /edits would silently ignore the mask and repaint the
+    // whole frame, so fail loudly instead of returning a plausible-looking wrong image.
+    if (mask && isMidjourneyImageModel(requestConfig)) throw new Error("Midjourney 暂不支持蒙版局部编辑，请改用 gpt-image-2");
+    if (isMidjourneyImageModel(requestConfig) && references.length > MIDJOURNEY_MAX_REFERENCE_IMAGES) {
+        throw new Error(`Midjourney 最多支持 ${MIDJOURNEY_MAX_REFERENCE_IMAGES} 张参考图，请减少参考图数量`);
+    }
     try {
-        // Firefly gpt-image-2 (1K/2K/4K) reference edit without a mask → unified JSON /generations
-        // with images[] (honors aspect_ratio, unlike multipart /edits). Masks still use /edits below.
-        if (imageResolutionTier(requestConfig) && !mask) {
+        // Firefly gpt-image-2 (tier-less and 1K/2K/4K) and Midjourney reference edits without a mask →
+        // unified JSON /generations with images[] (honors the ratio, unlike multipart /edits).
+        if (usesUnifiedImageJson(requestConfig) && !mask) {
             const imageDataUrls = await Promise.all(references.map(async (image) => compressReferenceImage(await imageToDataUrl(image))));
             return await postImageGenerationTask(requestConfig, requestPrompt, imageDataUrls, n, options);
         }

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { ConfigProvider } from "antd";
 
 import { type CanvasTheme } from "@/lib/canvas-theme";
-import type { AiConfig } from "@/stores/use-config-store";
+import { modelOptionName, type AiConfig } from "@/stores/use-config-store";
 
 const aspectOptions = [
     { value: "1:1", label: "1:1", width: 1024, height: 1024, icon: "square" },
@@ -15,12 +15,28 @@ const aspectOptions = [
     { value: "21:9", label: "21:9", width: 2016, height: 864, icon: "landscape" },
     { value: "5:4", label: "5:4", width: 1280, height: 1024, icon: "landscape" },
     { value: "4:5", label: "4:5", width: 1024, height: 1280, icon: "portrait" },
+    { value: "9:21", label: "9:21", width: 864, height: 2016, icon: "portrait" },
 ];
+
+// Midjourney takes every preset plus 9:21, which stays hidden for the other families.
+const midjourneyAspectValues = ["21:9", "16:9", "3:2", "4:3", "5:4", "1:1", "4:5", "3:4", "2:3", "9:16", "9:21"];
+const sharedAspectOptions = aspectOptions.filter((item) => item.value !== "9:21");
+
+function aspectOptionsForModel(isMidjourney: boolean) {
+    return isMidjourney ? aspectOptions.filter((item) => midjourneyAspectValues.includes(item.value)) : sharedAspectOptions;
+}
 
 const qualityOptions = [
     { value: "low", label: "低" },
     { value: "medium", label: "中" },
     { value: "high", label: "高" },
+];
+
+// Midjourney's quality knob is a rendering style, not a resolution: "raw" keeps more literal
+// photographic detail, "standard" is the default look. The resolution comes from the model name.
+const midjourneyQualityOptions = [
+    { value: "standard", label: "标准" },
+    { value: "raw", label: "写实 raw" },
 ];
 
 const backgroundOptions = [
@@ -48,8 +64,9 @@ function normalizeBackgroundValue(background: string) {
     return value === "opaque" || value === "transparent" ? value : "auto";
 }
 
-function normalizeQualityValue(quality: string) {
+function normalizeQualityValue(quality: string, isMidjourney: boolean) {
     const value = (quality || "").trim().toLowerCase();
+    if (isMidjourney) return value === "raw" ? "raw" : "standard";
     return value === "low" || value === "medium" || value === "high" ? value : "high";
 }
 
@@ -67,15 +84,28 @@ type ImageSettingsPanelProps = {
 export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = true, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5", maxCount = 15, quickCount = 10, imageModel }: ImageSettingsPanelProps) {
     const count = Math.max(1, Math.min(maxCount, Math.floor(Math.abs(Number(config.count)) || 1)));
     const activeSize = config.size || "auto";
-    const normalizedSize = normalizeAspectValue(activeSize);
-    const customActive = isCustomRatio(activeSize);
-    const selectedAspect = customActive ? undefined : aspectOptions.find((item) => item.value === normalizedSize);
-    const activeQuality = normalizeQualityValue(config.quality);
+    // Only gpt-image-2 accepts arbitrary aspect ratios and a background mode; nano-banana and
+    // Midjourney are limited to fixed whitelists. Each call site passes the current image model
+    // (canvas uses config.model, the image page uses config.imageModel), so strip the channel prefix.
+    const activeModel = modelOptionName(imageModel || "");
+    const isGptImage = /gpt-image-2/i.test(activeModel);
+    const isMidjourney = /midjourney/i.test(activeModel);
+    const visibleAspectOptions = aspectOptionsForModel(isMidjourney);
+    const normalizedSize = normalizeAspectValue(activeSize, visibleAspectOptions, isMidjourney);
+    // Only gpt-image-2 exposes the custom-ratio input, so a stray custom ratio left in the config must
+    // not blank out the preset row for the whitelist models — it is snapped to the nearest preset.
+    const customActive = isGptImage && isCustomRatio(activeSize);
+    const selectedAspect = customActive ? undefined : visibleAspectOptions.find((item) => item.value === normalizedSize);
+    const activeQuality = normalizeQualityValue(config.quality, isMidjourney);
     const activeBackground = normalizeBackgroundValue(config.imageBackground);
-    // Only gpt-image-2 honors the quality knob and accepts arbitrary aspect ratios; nano-banana
-    // is limited to a fixed whitelist. Each call site passes the current image model (canvas uses
-    // config.model, the image page uses config.imageModel).
-    const isGptImage = /gpt-image-2/i.test(imageModel || "");
+    // The quality knob belongs to the tiered gpt-image-2 SKUs (tier-less gpt-image-2 has no such
+    // parameter) and to Midjourney, which uses a different pair of values entirely.
+    const showQuality = isMidjourney || (isGptImage && /(1k|2k|4k)/i.test(activeModel));
+    const activeQualityOptions = isMidjourney ? midjourneyQualityOptions : qualityOptions;
+    // Midjourney can't render fewer than 4 images per submission, so its counter measures submissions
+    // rather than images — "1 次" is one submission and the four images it returns.
+    const countLabel = isMidjourney ? "生成次数" : "生成张数";
+    const countUnit = isMidjourney ? "次" : "张";
     const [customOpen, setCustomOpen] = useState(customActive);
     const [customInput, setCustomInput] = useState(customActive ? activeSize : "");
     const [customError, setCustomError] = useState("");
@@ -115,7 +145,7 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                 <div className="space-y-2.5">
                     <SettingTitle color={theme.node.muted}>宽高比</SettingTitle>
                     <div className="grid grid-cols-4 gap-2.5">
-                        {aspectOptions.map((item) => (
+                        {visibleAspectOptions.map((item) => (
                             <button
                                 key={item.value}
                                 type="button"
@@ -168,11 +198,11 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                         </div>
                     ) : null}
                 </div>
-                {isGptImage ? (
+                {showQuality ? (
                     <div className="space-y-2.5">
                         <SettingTitle color={theme.node.muted}>画质</SettingTitle>
-                        <div className="grid grid-cols-3 gap-2.5">
-                            {qualityOptions.map((item) => (
+                        <div className={`grid gap-2.5 ${isMidjourney ? "grid-cols-2" : "grid-cols-3"}`}>
+                            {activeQualityOptions.map((item) => (
                                 <OptionPill key={item.value} selected={activeQuality === item.value} theme={theme} onClick={() => onConfigChange("quality", item.value)}>
                                     {item.label}
                                 </OptionPill>
@@ -196,15 +226,20 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                     </div>
                 ) : null}
                 <div className="space-y-2.5">
-                    <SettingTitle color={theme.node.muted}>生成张数</SettingTitle>
+                    <SettingTitle color={theme.node.muted}>{countLabel}</SettingTitle>
                     <div className="grid grid-cols-4 gap-2.5">
                         {Array.from({ length: quickCount }, (_, index) => index + 1).map((value) => (
                             <OptionPill key={value} selected={count === value} theme={theme} onClick={() => onConfigChange("count", String(value))}>
-                                {value} 张
+                                {value} {countUnit}
                             </OptionPill>
                         ))}
                         <CountInput value={count} max={maxCount} theme={theme} onChange={(value) => onConfigChange("count", String(value || 1))} />
                     </div>
+                    {isMidjourney ? (
+                        <div className="px-1 text-xs" style={{ color: theme.node.muted }}>
+                            Midjourney 一次提交固定渲染 4 张，每 4 张合并为一次提交计费
+                        </div>
+                    ) : null}
                 </div>
             </div>
         </ImageSettingsTheme>
@@ -279,17 +314,21 @@ function SettingTitle({ children, color }: { children: string; color: string }) 
         </div>
     );
 }
-function normalizeAspectValue(size: string) {
+// `snapRatios` mirrors what the request layer does for the whitelist models: a ratio they don't
+// accept (5:4 for Midjourney, a leftover 7:3 custom) is snapped to the nearest preset, so the
+// highlighted tile matches the ratio actually sent. Off by default — the other families keep custom
+// ratios verbatim, which is what imageSizeLabel renders on a node.
+function normalizeAspectValue(size: string, options: typeof aspectOptions = sharedAspectOptions, snapRatios = false) {
     const value = (size || "auto").trim().toLowerCase();
-    if (aspectOptions.some((item) => item.value === value)) return value;
+    if (options.some((item) => item.value === value)) return value;
     const match = value.match(/^(\d+)x(\d+)$/);
-    if (!match) return value;
-    const ratio = Number(match[1]) / Math.max(1, Number(match[2]));
-    return aspectOptions
+    const custom = snapRatios ? parseRatioInput(value) : null;
+    if (!match && !custom) return value;
+    const ratio = match ? Number(match[1]) / Math.max(1, Number(match[2])) : Number(custom?.width) / Math.max(1, Number(custom?.height));
+    return options
         .filter((item) => item.value !== "auto")
         .reduce((best, item) => {
             const distance = Math.abs(item.width / Math.max(1, item.height) - ratio);
             return distance < best.distance ? { value: item.value, distance } : best;
         }, { value: "1:1", distance: Number.POSITIVE_INFINITY }).value;
 }
-

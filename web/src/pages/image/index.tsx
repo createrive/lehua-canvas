@@ -15,7 +15,7 @@ import { modelOptionLabel, useConfigStore, useEffectiveConfig, type AiConfig } f
 import { useThemeStore } from "@/stores/use-theme-store";
 import { nanoid } from "nanoid";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
-import { requestEdit, requestGeneration } from "@/services/api/image";
+import { imageRequestBatches, imageResultSlotCount, requestEdit, requestGeneration, supportsImageBackground } from "@/services/api/image";
 import { deleteStoredImages, fetchImageBlob, getImageBlob, resolveImageUrl, storeGeneratedImage, uploadImage } from "@/services/image-storage";
 import { useAssetStore } from "@/stores/use-asset-store";
 import type { ReferenceImage } from "@/types/image";
@@ -95,6 +95,8 @@ export default function ImagePage() {
     const model = effectiveConfig.imageModel || effectiveConfig.model;
     const canGenerate = Boolean(prompt.trim());
     const generationCount = Math.max(1, Math.min(10, Number(config.count) || 1));
+    // Midjourney counts submissions, and each one fills four slots; every other model counts images.
+    const resultSlotCount = imageResultSlotCount(generationCount, model);
 
     useEffect(() => {
         if (!running || !startedAt) return;
@@ -156,14 +158,14 @@ export default function ImagePage() {
         setElapsedMs(0);
         setRunning(true);
         setPreviewLog(null);
-        setResults(Array.from({ length: generationCount }, () => ({ id: nanoid(), status: "pending" })));
+        setResults(Array.from({ length: resultSlotCount }, () => ({ id: nanoid(), status: "pending" })));
         const batchStartedAt = performance.now();
         setStartedAt(batchStartedAt);
 
-        const result = await Promise.allSettled(Array.from({ length: generationCount }, (_, index) => runGenerationSlot(index, snapshot)));
-        const successImages = result.filter((item): item is PromiseFulfilledResult<GeneratedImage> => item.status === "fulfilled").map((item) => item.value);
+        const result = await Promise.allSettled(imageRequestBatches(resultSlotCount, model).map((indexes) => runGenerationBatch(indexes, snapshot)));
+        const successImages = result.filter((item): item is PromiseFulfilledResult<GeneratedImage[]> => item.status === "fulfilled").flatMap((item) => item.value);
         const successCount = successImages.length;
-        const failCount = generationCount - successCount;
+        const failCount = resultSlotCount - successCount;
         const failed = result.find((item): item is PromiseRejectedResult => item.status === "rejected");
 
         try {
@@ -176,6 +178,9 @@ export default function ImagePage() {
                     durationMs: performance.now() - batchStartedAt,
                     successCount,
                     failCount,
+                    // The "N 张" tag counts images, while config.count stays the panel's own unit —
+                    // for Midjourney a count of submissions — so it can be restored on replay as-is.
+                    requestedImageCount: resultSlotCount,
                     status: successCount ? "成功" : "失败",
                     images: successImages,
                 }),
@@ -276,7 +281,7 @@ export default function ImagePage() {
         if (log.config.imageBackground) updateConfig("imageBackground", log.config.imageBackground);
         if (log.config.size) updateConfig("size", log.config.size);
         if (log.config.count) updateConfig("count", log.config.count);
-        setResults(log.images.map((image) => ({ id: image.id, status: "success", image: { ...image, requestedBackground: image.requestedBackground || log.config.imageBackground } })));
+        setResults(log.images.map((image) => ({ id: image.id, status: "success", image: { ...image, requestedBackground: image.requestedBackground || (supportsImageBackground(log.config.imageModel || log.model) ? log.config.imageBackground : undefined) } })));
     };
 
     const buildRequestSnapshot = () => {
@@ -293,18 +298,38 @@ export default function ImagePage() {
         return { text, config: { ...effectiveConfig, model, count: "1" }, references: [...references] };
     };
 
-    const runGenerationSlot = async (index: number, snapshot: { text: string; config: AiConfig; references: ReferenceImage[] }): Promise<GeneratedImage> => {
+    /**
+     * Fills one group of result slots from a single request. Every model but Midjourney gets a
+     * one-slot group; Midjourney renders 4 images per submission and cannot render fewer, so its
+     * slots come in groups of 4 and share one request rather than paying for four submissions.
+     */
+    const runGenerationBatch = async (indexes: number[], snapshot: { text: string; config: AiConfig; references: ReferenceImage[] }): Promise<GeneratedImage[]> => {
         const itemStartedAt = performance.now();
         try {
             const result = snapshot.references.length ? await requestEdit(snapshot.config, snapshot.text, snapshot.references) : await requestGeneration(snapshot.config, snapshot.text);
-            const image = result[0];
-            if (!image) throw new Error("接口没有返回图片");
-            const stored = await storeGeneratedImage(image.dataUrl);
-            const nextImage: GeneratedImage = { id: image.id, dataUrl: stored.url, storageKey: stored.storageKey, durationMs: performance.now() - itemStartedAt, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType, requestedBackground: snapshot.config.imageBackground };
-            setResults((value) => updateResultAt(value, index, { status: "success", image: nextImage }));
-            return nextImage;
+            if (!result.length) throw new Error("接口没有返回图片");
+            const durationMs = performance.now() - itemStartedAt;
+            const images = await Promise.all(
+                indexes.map(async (slotIndex, offset) => {
+                    const image = result[offset];
+                    // A submission that came back with fewer images than the group expects leaves the
+                    // trailing slots empty; report those rather than showing them as stuck pending.
+                    if (!image) {
+                        setResults((value) => updateResultAt(value, slotIndex, { status: "failed", error: "接口没有返回图片" }));
+                        return null;
+                    }
+                    const stored = await storeGeneratedImage(image.dataUrl);
+                    const nextImage: GeneratedImage = { id: image.id, dataUrl: stored.url, storageKey: stored.storageKey, durationMs, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType, requestedBackground: supportsImageBackground(snapshot.config.model) ? snapshot.config.imageBackground : undefined };
+                    setResults((value) => updateResultAt(value, slotIndex, { status: "success", image: nextImage }));
+                    return nextImage;
+                }),
+            );
+            const stored = images.filter((image): image is GeneratedImage => Boolean(image));
+            if (!stored.length) throw new Error("接口没有返回图片");
+            return stored;
         } catch (error) {
-            setResults((value) => updateResultAt(value, index, { status: "failed", error: error instanceof Error ? error.message : "生成失败" }));
+            const errorText = error instanceof Error ? error.message : "生成失败";
+            setResults((value) => indexes.reduce((results, slotIndex) => updateResultAt(results, slotIndex, { status: "failed", error: errorText }), value));
             throw error;
         }
     };
@@ -314,7 +339,7 @@ export default function ImagePage() {
         if (!snapshot) return;
         setPreviewLog(null);
         setResults((value) => updateResultAt(value, index, { status: "pending", error: undefined, image: undefined }));
-        void runGenerationSlot(index, snapshot).catch(() => {});
+        void runGenerationBatch([index], snapshot).catch(() => {});
     };
 
     return (
@@ -827,6 +852,7 @@ function buildLog({
     durationMs,
     successCount,
     failCount,
+    requestedImageCount,
     status,
     images,
 }: {
@@ -837,6 +863,7 @@ function buildLog({
     durationMs: number;
     successCount: number;
     failCount: number;
+    requestedImageCount: number;
     status: GenerationLog["status"];
     images: GeneratedImage[];
 }): GenerationLog {
@@ -860,7 +887,7 @@ function buildLog({
         durationMs,
         successCount,
         failCount,
-        imageCount: Number(logConfig.count) || successCount,
+        imageCount: requestedImageCount || Number(logConfig.count) || successCount,
         size: logConfig.size,
         quality: logConfig.quality,
         status,

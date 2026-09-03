@@ -26,3 +26,9 @@ description: 当前版本已实现但仍需人工验证的变更项
 - 画布图生图：图片节点自身作为参考图时，会与连线接入的参考图合并传入 `edits` 请求，并在生成前锁定本次面板选择的 `size` / `model` / `count`，需验证多参考图下选择 `1:1` 不再被旧的 `16:9` 覆盖。
 - 图片模型名称：渠道拉取、手动保存和旧配置加载时直接将 `cy-img1-gpt-image-2`、`cy-img2-gpt-image-2-4k` 归一化为 `gpt-image-2`、`gpt-image-2-4k`，请求层不再额外转换模型名。
 - 提示词库：优先使用内存与 IndexedDB 缓存并在后台刷新，应用空闲时提前预热；搜索延迟计算、列表图片懒加载；GitHub 文本源与预览图片通过 Cloudflare Pages Function 缓存，图片代理失败时回退原始地址并显示占位。
+- 图片生成：新增 `midjourney-8.2-1k` / `midjourney-8.2-2k`。`size` 只发比例（21:9、16:9、3:2、4:3、5:4、1:1、4:5、3:4、2:3、9:16、9:21），不发像素；档位由模型名决定，不再发 `output_resolution` / `image_size`；`quality` 改为 `standard` / `raw`，画质面板对应显示「标准 / 写实 raw」；不发 `background` / `output_format` / `output_compression`，`response_format` 固定 `url`。需用真实渠道验证文生图。
+- Midjourney 生成次数：一次提交固定渲染 4 张且 `n` 只能为 1，因此设置面板的「生成张数」在选中 Midjourney 时改为「生成次数」，1 次 = 一次提交 = 4 张；生图工作台按 4 张一组填充结果槽位，画布按 4 个节点共用一次提交。需验证选 2 次得到 8 张且只提交 2 次。
+- Midjourney 取图与错误提示：结果从 `data[].url` 一次取回 4 张，不走 `/images/{task_id}/content`（该端点只返回一张）；任务终态识别扩展到 `failure` / `rejected` / `moderated` 等写法，避免上游失败被当成排队而空等到超时，超时提示会带上最后一次观测到的状态与进度。
+- Midjourney 限制：不支持蒙版局部编辑，选中时直接提示改用 gpt-image-2；参考图最多 5 张，超出直接提示。参考图生图通过 `images[]` 传 data URI，需用真实渠道确认是否必须改传 HTTPS URL。
+- 图片生成：无档位后缀的 `gpt-image-2` SKU 的 `size` 直接发比例、由平台决定像素，且不再发 `quality`，画质面板仅对 `-1k` / `-2k` / `-4k` 显示；该 SKU 的参考图生图改走 `/images/generations` 的 `images[]`。
+- 透明背景提示：「未抠出透明」徽标仅对真正接受 `background` 参数的 gpt-image-2 记录，nano-banana 与 Midjourney 不再因配置里残留的「透明」而每张图误报。

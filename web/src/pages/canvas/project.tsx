@@ -4,7 +4,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { BookOpen, Bot, Home, ImageIcon, Images, List, Menu, Music2, Plus, Redo2, Settings2, Trash2, Undo2, Upload, Video, X } from "lucide-react";
 import { saveAs } from "file-saver";
 
-import { requestEdit, requestGeneration, requestImageQuestion } from "@/services/api/image";
+import { imageRequestBatches, imageResultSlotCount, requestEdit, requestGeneration, requestImageQuestion, supportsImageBackground } from "@/services/api/image";
 import { requestAudioGeneration, storeGeneratedAudio } from "@/services/api/audio";
 import { requestVideoGeneration, storeGeneratedVideo } from "@/services/api/video";
 import { DOCS_URL } from "@/constant/env";
@@ -2067,14 +2067,19 @@ function InfiniteCanvasPage() {
             let pendingChildIds: string[] = [];
             setNodes((prev) =>
                 prev.map((node) =>
-                    node.id === nodeId ? { ...node, metadata: { ...node.metadata, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: generationConfig.imageBackground, count: getGenerationCount(generationConfig.count) } } : node,
+                    node.id === nodeId ? { ...node, metadata: { ...node.metadata, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: supportsImageBackground(generationConfig.model) ? generationConfig.imageBackground : undefined, count: getGenerationCount(generationConfig.count) } } : node,
                 ),
             );
             if (markSourceStatus) setNodes((prev) => prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, prompt: statusPrompt, status: NODE_STATUS_LOADING, errorDetails: undefined } } : node)));
 
             try {
                 if (mode === "image") {
-                    const count = getGenerationCount(generationConfig.count);
+                    // Midjourney's configured count is a number of submissions, each producing four
+                    // images — so it needs four target nodes per submission. `count` is the node count
+                    // from here on; `submissionCount` stays in the settings panel's own unit, because
+                    // node metadata feeds straight back into config.count (see buildGenerationConfig).
+                    const submissionCount = getGenerationCount(generationConfig.count);
+                    const count = imageResultSlotCount(submissionCount, generationConfig.model);
                     const isConfigNode = sourceNode?.type === CanvasNodeType.Config;
                     const isImageNode = sourceNode?.type === CanvasNodeType.Image;
                     const isEmptyImageNode = isImageNode && !sourceNode?.metadata?.content;
@@ -2084,7 +2089,7 @@ function InfiniteCanvasPage() {
                             : [];
                     const referenceImages = mergeReferenceImages(sourceReference, generationContext.referenceImages);
                     const generationType = referenceImages.length ? ("edit" as const) : ("generation" as const);
-                    const generationMetadata = buildImageGenerationMetadata(generationType, generationConfig, count, referenceImages);
+                    const generationMetadata = buildImageGenerationMetadata(generationType, generationConfig, submissionCount, referenceImages);
                     const parentConfig = NODE_DEFAULT_SIZE[isConfigNode ? CanvasNodeType.Config : isImageNode ? CanvasNodeType.Image : CanvasNodeType.Text];
                     const imageConfig = NODE_DEFAULT_SIZE[CanvasNodeType.Image];
                     const parentPosition = sourceNode?.position || { x: 0, y: 0 };
@@ -2173,11 +2178,9 @@ function InfiniteCanvasPage() {
                     if (count > 1) startGenerationRequest(rootId, nodeId, nodeId, controller);
                     let hasSuccess = false;
                     let hasFailure = false;
-                    const runImageTarget = async (targetId: string) => {
+                    const runImageTarget = async (targetId: string, image: { dataUrl: string } | undefined) => {
                         try {
-                            const image = referenceImages.length
-                                ? await requestEdit({ ...generationConfig, count: "1" }, effectivePrompt, referenceImages, undefined, { signal: controller.signal }).then((items) => items[0])
-                                : await requestGeneration({ ...generationConfig, count: "1" }, effectivePrompt, { signal: controller.signal }).then((items) => items[0]);
+                            if (!image) throw new Error("接口没有返回图片");
                             const uploaded = await storeGeneratedImage(image.dataUrl);
                             const imageSize = fitNodeSize(uploaded.width, uploaded.height, imageConfig.width, imageConfig.height);
                             setNodes((prev) => {
@@ -2217,7 +2220,32 @@ function InfiniteCanvasPage() {
                         }
                         return false;
                     };
-                    await Promise.all(targetIds.map(runImageTarget));
+                    /**
+                     * One request per group of target nodes. Every model but Midjourney gets a
+                     * one-node group, so this stays a request per node; Midjourney always renders 4
+                     * images per submission and cannot render fewer, so four nodes share a single
+                     * submission instead of paying for four and discarding three images each.
+                     */
+                    const runImageBatch = async (batch: string[]) => {
+                        let images: Array<{ dataUrl: string }>;
+                        try {
+                            images = referenceImages.length
+                                ? await requestEdit({ ...generationConfig, count: "1" }, effectivePrompt, referenceImages, undefined, { signal: controller.signal })
+                                : await requestGeneration({ ...generationConfig, count: "1" }, effectivePrompt, { signal: controller.signal });
+                        } catch (error) {
+                            // The whole group shares one request, so a request-level failure marks every
+                            // node in it — matching what a per-node request would have done.
+                            if (!isGenerationCanceled(error)) {
+                                const errorDetails = error instanceof Error ? error.message : "生成失败";
+                                hasFailure = true;
+                                setNodes((prev) => prev.map((node) => (batch.includes(node.id) ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_ERROR, errorDetails } } : node)));
+                            }
+                            batch.forEach((targetId) => finishGenerationRequest(targetId, controller));
+                            return;
+                        }
+                        await Promise.all(batch.map((targetId, offset) => runImageTarget(targetId, images[offset])));
+                    };
+                    await Promise.all(imageRequestBatches(targetIds.length, generationConfig.model).map((indexes) => runImageBatch(indexes.map((index) => targetIds[index]))));
                     if (count > 1) finishGenerationRequest(rootId, controller);
                     if (controller.signal.aborted) {
                         setNodes((prev) => prev.map((node) => (node.id === nodeId && isConfigNode && node.metadata?.status === NODE_STATUS_LOADING ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_IDLE, errorDetails: undefined } } : node)));
@@ -2513,7 +2541,7 @@ function InfiniteCanvasPage() {
                 const imageConfig = NODE_DEFAULT_SIZE[CanvasNodeType.Image];
                 const imageSize = fitNodeSize(uploadedImage.width, uploadedImage.height, imageConfig.width, imageConfig.height);
                 const generationMetadata = savedImageMetadata?.generationType
-                    ? { generationType: savedImageMetadata.generationType, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: generationConfig.imageBackground, count: savedImageMetadata.count || 1, references: savedImageMetadata.references }
+                    ? { generationType: savedImageMetadata.generationType, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: supportsImageBackground(generationConfig.model) ? generationConfig.imageBackground : undefined, count: savedImageMetadata.count || 1, references: savedImageMetadata.references }
                     : buildImageGenerationMetadata(useReferenceImages ? "edit" : "generation", generationConfig, 1, retryImages);
                 setNodes((prev) =>
                     prev.map((item) =>
@@ -3238,7 +3266,9 @@ function buildImageGenerationMetadata(type: CanvasImageGenerationType, config: A
         model: config.model,
         size: config.size,
         quality: config.quality,
-        imageBackground: config.imageBackground,
+        // Only recorded for the models that actually receive it, so the "未抠出透明" badge can't fire on
+        // a model whose request never carried a background parameter.
+        imageBackground: supportsImageBackground(config.model) ? config.imageBackground : undefined,
         count,
         references: references.map(referenceUrl).filter((url): url is string => Boolean(url)),
     };
