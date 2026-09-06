@@ -15,15 +15,32 @@ const aspectOptions = [
     { value: "21:9", label: "21:9", width: 2016, height: 864, icon: "landscape" },
     { value: "5:4", label: "5:4", width: 1280, height: 1024, icon: "landscape" },
     { value: "4:5", label: "4:5", width: 1024, height: 1280, icon: "portrait" },
-    { value: "9:21", label: "9:21", width: 864, height: 2016, icon: "portrait" },
 ];
 
-// Midjourney takes every preset plus 9:21, which stays hidden for the other families.
-const midjourneyAspectValues = ["21:9", "16:9", "3:2", "4:3", "5:4", "1:1", "4:5", "3:4", "2:3", "9:16", "9:21"];
-const sharedAspectOptions = aspectOptions.filter((item) => item.value !== "9:21");
+// Midjourney publishes its own ratio ladder, portrait through landscape. It has six ratios none of
+// the other families offer, and notably does NOT include 21:9, so it gets a list of its own rather
+// than a filter over the shared presets.
+const midjourneyAspectOptions = [
+    { value: "1:2", label: "1:2", width: 720, height: 1440, icon: "portrait" },
+    { value: "6:11", label: "6:11", width: 768, height: 1408, icon: "portrait" },
+    { value: "9:16", label: "9:16", width: 1024, height: 1824, icon: "portrait" },
+    { value: "2:3", label: "2:3", width: 1024, height: 1536, icon: "portrait" },
+    { value: "3:4", label: "3:4", width: 1024, height: 1360, icon: "portrait" },
+    { value: "4:5", label: "4:5", width: 1024, height: 1280, icon: "portrait" },
+    { value: "5:6", label: "5:6", width: 1120, height: 1344, icon: "portrait" },
+    { value: "1:1", label: "1:1", width: 1024, height: 1024, icon: "square" },
+    { value: "6:5", label: "6:5", width: 1344, height: 1120, icon: "landscape" },
+    { value: "5:4", label: "5:4", width: 1280, height: 1024, icon: "landscape" },
+    { value: "4:3", label: "4:3", width: 1360, height: 1024, icon: "landscape" },
+    { value: "3:2", label: "3:2", width: 1536, height: 1024, icon: "landscape" },
+    { value: "16:9", label: "16:9", width: 1824, height: 1024, icon: "landscape" },
+    { value: "11:6", label: "11:6", width: 1408, height: 768, icon: "landscape" },
+    { value: "2:1", label: "2:1", width: 1440, height: 720, icon: "landscape" },
+];
+const sharedAspectOptions = aspectOptions;
 
 function aspectOptionsForModel(isMidjourney: boolean) {
-    return isMidjourney ? aspectOptions.filter((item) => midjourneyAspectValues.includes(item.value)) : sharedAspectOptions;
+    return isMidjourney ? midjourneyAspectOptions : sharedAspectOptions;
 }
 
 const qualityOptions = [
@@ -32,11 +49,19 @@ const qualityOptions = [
     { value: "high", label: "高" },
 ];
 
-// Midjourney's quality knob is a rendering style, not a resolution: "raw" keeps more literal
-// photographic detail, "standard" is the default look. The resolution comes from the model name.
-const midjourneyQualityOptions = [
-    { value: "standard", label: "标准" },
-    { value: "raw", label: "写实 raw" },
+// Midjourney has no quality field at all — the model page forbids sending one. What it has is a
+// speed gear, and it is also the price gear: relax is the cheaper default, fast costs more.
+const midjourneySpeedOptions = [
+    { value: "relax", label: "Relax 较慢" },
+    { value: "fast", label: "Fast 较快" },
+];
+
+// What Midjourney should do with the reference images. Only shown once there are some.
+const midjourneyReferenceOptions = [
+    { value: "image", label: "画面素材" },
+    { value: "style", label: "只借风格" },
+    { value: "edit", label: "改已有物体" },
+    { value: "moodboard", label: "风格板" },
 ];
 
 const backgroundOptions = [
@@ -66,22 +91,31 @@ function normalizeBackgroundValue(background: string) {
 
 function normalizeQualityValue(quality: string, isMidjourney: boolean) {
     const value = (quality || "").trim().toLowerCase();
-    if (isMidjourney) return value === "raw" ? "raw" : "standard";
+    // Midjourney stores its speed gear in this same slot, so anything that isn't "fast" — including
+    // the standard/raw gears it used to hold — means relax.
+    if (isMidjourney) return value === "fast" ? "fast" : "relax";
     return value === "low" || value === "medium" || value === "high" ? value : "high";
+}
+
+function normalizeReferenceValue(reference: string) {
+    const value = (reference || "").trim().toLowerCase();
+    return midjourneyReferenceOptions.some((item) => item.value === value) ? value : "image";
 }
 
 type ImageSettingsPanelProps = {
     config: AiConfig;
-    onConfigChange: (key: "quality" | "size" | "count" | "imageBackground", value: string) => void;
+    onConfigChange: (key: "quality" | "size" | "count" | "imageBackground" | "imageReference", value: string) => void;
     theme: CanvasTheme;
     showTitle?: boolean;
     className?: string;
     maxCount?: number;
     quickCount?: number;
     imageModel?: string;
+    /** Midjourney's reference-role picker only means something once references exist. */
+    hasReferences?: boolean;
 };
 
-export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = true, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5", maxCount = 15, quickCount = 10, imageModel }: ImageSettingsPanelProps) {
+export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = true, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5", maxCount = 15, quickCount = 10, imageModel, hasReferences = false }: ImageSettingsPanelProps) {
     const count = Math.max(1, Math.min(maxCount, Math.floor(Math.abs(Number(config.count)) || 1)));
     const activeSize = config.size || "auto";
     // Only gpt-image-2 accepts arbitrary aspect ratios and a background mode; nano-banana and
@@ -101,7 +135,10 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
     // The quality knob belongs to the tiered gpt-image-2 SKUs (tier-less gpt-image-2 has no such
     // parameter) and to Midjourney, which uses a different pair of values entirely.
     const showQuality = isMidjourney || (isGptImage && /(1k|2k|4k)/i.test(activeModel));
-    const activeQualityOptions = isMidjourney ? midjourneyQualityOptions : qualityOptions;
+    const activeQualityOptions = isMidjourney ? midjourneySpeedOptions : qualityOptions;
+    const qualityLabel = isMidjourney ? "速度" : "画质";
+    const activeReference = normalizeReferenceValue(config.imageReference);
+    const showReference = isMidjourney && hasReferences;
     // Midjourney can't render fewer than 4 images per submission, so its counter measures submissions
     // rather than images — "1 次" is one submission and the four images it returns.
     const countLabel = isMidjourney ? "生成次数" : "生成张数";
@@ -200,13 +237,34 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                 </div>
                 {showQuality ? (
                     <div className="space-y-2.5">
-                        <SettingTitle color={theme.node.muted}>画质</SettingTitle>
+                        <SettingTitle color={theme.node.muted}>{qualityLabel}</SettingTitle>
                         <div className={`grid gap-2.5 ${isMidjourney ? "grid-cols-2" : "grid-cols-3"}`}>
                             {activeQualityOptions.map((item) => (
                                 <OptionPill key={item.value} selected={activeQuality === item.value} theme={theme} onClick={() => onConfigChange("quality", item.value)}>
                                     {item.label}
                                 </OptionPill>
                             ))}
+                        </div>
+                    </div>
+                ) : null}
+                {showReference ? (
+                    <div className="space-y-2.5">
+                        <SettingTitle color={theme.node.muted}>参考方式</SettingTitle>
+                        <div className="grid grid-cols-2 gap-2.5">
+                            {midjourneyReferenceOptions.map((item) => (
+                                <OptionPill key={item.value} selected={activeReference === item.value} theme={theme} onClick={() => onConfigChange("imageReference", item.value)}>
+                                    {item.label}
+                                </OptionPill>
+                            ))}
+                        </div>
+                        <div className="px-1 text-xs" style={{ color: theme.node.muted }}>
+                            {activeReference === "style"
+                                ? "只借配色、笔触和光影，不搬原图里的物体，提示词要另写画面内容"
+                                : activeReference === "edit"
+                                  ? "把参考图当作要修改的对象，尽量保住物体，按提示词改颜色、季节、背景"
+                                  : activeReference === "moodboard"
+                                    ? "用这批图现场建一块风格板再出图"
+                                    : "把参考图当画面素材，构图和物体会被拆解重组进新图"}
                         </div>
                     </div>
                 ) : null}

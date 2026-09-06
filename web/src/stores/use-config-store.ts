@@ -42,6 +42,8 @@ export type AiConfig = {
     audioModels: string[];
     quality: string;
     imageBackground: string;
+    /** Midjourney only: what role its reference images play (image | style | edit | moodboard). */
+    imageReference: string;
     size: string;
     count: string;
     canvasImageCount: string;
@@ -97,6 +99,7 @@ export const defaultConfig: AiConfig = {
     audioModels: ["default::gpt-4o-mini-tts"],
     quality: "auto",
     imageBackground: "auto",
+    imageReference: "image",
     size: "1:1",
     count: "1",
     canvasImageCount: "3",
@@ -263,6 +266,7 @@ export const useConfigStore = create<ConfigStore>()(
                         videoGenerateAudio: config.videoGenerateAudio || "true",
                         videoWatermark: config.videoWatermark || "false",
                         imageBackground: config.imageBackground || defaultConfig.imageBackground,
+                        imageReference: config.imageReference || defaultConfig.imageReference,
                         canvasImageCount: config.canvasImageCount || "3",
                         imageModels: Array.isArray(persistedConfig.imageModels) ? normalizeModelList(config.imageModels, channels) : filterModelsByCapability(models, "image"),
                         videoModels: Array.isArray(persistedConfig.videoModels) ? normalizeModelList(config.videoModels, channels) : filterModelsByCapability(models, "video"),

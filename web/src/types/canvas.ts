@@ -34,6 +34,8 @@ export type CanvasNodeMetadata = {
     size?: string;
     quality?: string;
     imageBackground?: string;
+    /** Midjourney only: the role its reference images played for this generation. */
+    imageReference?: string;
     count?: number;
     seconds?: string;
     vquality?: string;

@@ -2067,7 +2067,7 @@ function InfiniteCanvasPage() {
             let pendingChildIds: string[] = [];
             setNodes((prev) =>
                 prev.map((node) =>
-                    node.id === nodeId ? { ...node, metadata: { ...node.metadata, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: supportsImageBackground(generationConfig.model) ? generationConfig.imageBackground : undefined, count: getGenerationCount(generationConfig.count) } } : node,
+                    node.id === nodeId ? { ...node, metadata: { ...node.metadata, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: supportsImageBackground(generationConfig.model) ? generationConfig.imageBackground : undefined, imageReference: generationConfig.imageReference, count: getGenerationCount(generationConfig.count) } } : node,
                 ),
             );
             if (markSourceStatus) setNodes((prev) => prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, prompt: statusPrompt, status: NODE_STATUS_LOADING, errorDetails: undefined } } : node)));
@@ -2454,6 +2454,7 @@ function InfiniteCanvasPage() {
                           model: savedImageMetadata.model || effectiveConfig.imageModel || effectiveConfig.model,
                           quality: savedImageMetadata.quality || effectiveConfig.quality,
                           imageBackground: savedImageMetadata.imageBackground || effectiveConfig.imageBackground,
+                          imageReference: savedImageMetadata.imageReference || effectiveConfig.imageReference,
                           size: savedImageMetadata.size || effectiveConfig.size,
                           count: "1",
                       }
@@ -2541,7 +2542,7 @@ function InfiniteCanvasPage() {
                 const imageConfig = NODE_DEFAULT_SIZE[CanvasNodeType.Image];
                 const imageSize = fitNodeSize(uploadedImage.width, uploadedImage.height, imageConfig.width, imageConfig.height);
                 const generationMetadata = savedImageMetadata?.generationType
-                    ? { generationType: savedImageMetadata.generationType, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: supportsImageBackground(generationConfig.model) ? generationConfig.imageBackground : undefined, count: savedImageMetadata.count || 1, references: savedImageMetadata.references }
+                    ? { generationType: savedImageMetadata.generationType, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: supportsImageBackground(generationConfig.model) ? generationConfig.imageBackground : undefined, imageReference: generationConfig.imageReference, count: savedImageMetadata.count || 1, references: savedImageMetadata.references }
                     : buildImageGenerationMetadata(useReferenceImages ? "edit" : "generation", generationConfig, 1, retryImages);
                 setNodes((prev) =>
                     prev.map((item) =>
@@ -3269,6 +3270,7 @@ function buildImageGenerationMetadata(type: CanvasImageGenerationType, config: A
         // Only recorded for the models that actually receive it, so the "未抠出透明" badge can't fire on
         // a model whose request never carried a background parameter.
         imageBackground: supportsImageBackground(config.model) ? config.imageBackground : undefined,
+        imageReference: config.imageReference,
         count,
         references: references.map(referenceUrl).filter((url): url is string => Boolean(url)),
     };
@@ -3389,6 +3391,7 @@ function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | undefine
         model: node?.metadata?.model || defaultModel || (mode === "audio" ? defaultConfig.audioModel : config.model || defaultConfig.model),
         quality: node?.metadata?.quality || config.quality || defaultConfig.quality,
         imageBackground: node?.metadata?.imageBackground || config.imageBackground || defaultConfig.imageBackground,
+        imageReference: node?.metadata?.imageReference || config.imageReference || defaultConfig.imageReference,
         size: node?.metadata?.size || config.size || defaultConfig.size,
         videoSeconds: node?.metadata?.seconds || config.videoSeconds || defaultConfig.videoSeconds,
         vquality: node?.metadata?.vquality || config.vquality || defaultConfig.vquality,

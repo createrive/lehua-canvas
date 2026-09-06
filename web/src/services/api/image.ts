@@ -266,36 +266,93 @@ function isFireflyImageModel(config: AiConfig) {
 }
 
 /**
- * Midjourney 8.2 (`midjourney-8.2-1k` / `-2k`). Async like the Firefly families, but a different
- * parameter contract on every axis:
- *  - `size` is an aspect ratio from a fixed whitelist and must never be pixels; the resolution tier
- *    is carried by the model name alone (no output_resolution / image_size).
- *  - `quality` is standard | raw, not the low/medium/high scale.
+ * Midjourney (`midjourney-1k` / `midjourney-2k`; the older `midjourney-8.2-*` names still match).
+ * Async like the Firefly families, but a different parameter contract on every axis:
+ *  - `size` is an aspect ratio from its own whitelist and must never be pixels; the tier is carried
+ *    by the model name (no resolution / aspect_ratio field).
+ *  - `quality` is FORBIDDEN. The knob is `speed`: relax (default, cheaper) | fast.
  *  - `n` is pinned to 1, yet one submission always renders 4 images returned as 4 `data[].url`.
- *  - No background / output_format / response_format knobs.
+ *  - `reference` says what the images in `images[]` are for, and it — not the payload — picks the
+ *    endpoint: only "editor" goes to /images/edits, every other role stays on /images/generations.
+ *  - Official flags may be written into the prompt (--ar, --fast, --relax, --v, --niji, --raw …);
+ *    where they overlap our fields the two must agree, so we let the prompt win.
  */
 function isMidjourneyImageModel(config: AiConfig) {
     return (config.model || config.imageModel || "").toLowerCase().includes("midjourney");
 }
 
-// Midjourney's supported ratios — the published list plus 5:4 / 4:5 and 9:21, all confirmed with the
-// relay. A ratio outside this set (a custom 7:3, a stored "1024x1024") still has to be snapped.
+// Midjourney's supported ratios, portrait through landscape. 21:9 / 9:21 are NOT among them.
 const MIDJOURNEY_RATIO_OPTIONS = [
-    { value: "21:9", width: 21, height: 9 },
-    { value: "16:9", width: 16, height: 9 },
-    { value: "3:2", width: 3, height: 2 },
-    { value: "4:3", width: 4, height: 3 },
-    { value: "5:4", width: 5, height: 4 },
-    { value: "1:1", width: 1, height: 1 },
-    { value: "4:5", width: 4, height: 5 },
-    { value: "3:4", width: 3, height: 4 },
-    { value: "2:3", width: 2, height: 3 },
+    { value: "1:2", width: 1, height: 2 },
+    { value: "6:11", width: 6, height: 11 },
     { value: "9:16", width: 9, height: 16 },
-    { value: "9:21", width: 9, height: 21 },
+    { value: "2:3", width: 2, height: 3 },
+    { value: "3:4", width: 3, height: 4 },
+    { value: "4:5", width: 4, height: 5 },
+    { value: "5:6", width: 5, height: 6 },
+    { value: "1:1", width: 1, height: 1 },
+    { value: "6:5", width: 6, height: 5 },
+    { value: "5:4", width: 5, height: 4 },
+    { value: "4:3", width: 4, height: 3 },
+    { value: "3:2", width: 3, height: 2 },
+    { value: "16:9", width: 16, height: 9 },
+    { value: "11:6", width: 11, height: 6 },
+    { value: "2:1", width: 2, height: 1 },
 ];
 
-// Max references per submission, per the model plaza docs for `images[]`.
-const MIDJOURNEY_MAX_REFERENCE_IMAGES = 5;
+/**
+ * What the images in `images[]` are for. "image" (the default) treats them as raw material, "style"
+ * borrows only the palette and brushwork, "edit" keeps the objects and restyles them, "moodboard"
+ * builds a style board. "editor" is the odd one out: it means "retouch this finished picture", takes
+ * exactly one source, accepts a mask, and is the ONLY role that goes to /images/edits.
+ */
+type MidjourneyReference = "image" | "style" | "edit" | "moodboard" | "editor";
+const MIDJOURNEY_REFERENCE_ROLES: MidjourneyReference[] = ["image", "style", "edit", "moodboard"];
+
+function midjourneyReference(config: AiConfig, hasMask: boolean): MidjourneyReference {
+    if (hasMask) return "editor";
+    const role = (config.imageReference || "").trim().toLowerCase() as MidjourneyReference;
+    return MIDJOURNEY_REFERENCE_ROLES.includes(role) ? role : "image";
+}
+
+// Per-role reference caps: a retouch has a single canvas, and "edit" tops out at four objects.
+// The remaining roles have no published cap (0 means "no limit").
+function midjourneyMaxReferenceImages(reference: MidjourneyReference) {
+    if (reference === "editor") return 1;
+    if (reference === "edit") return 4;
+    return 0;
+}
+
+type MidjourneyRequest = {
+    /** Picks the endpoint. Only "editor" is an edit; every other role stays on /generations. */
+    role: MidjourneyReference;
+    /** The wire field, omitted for text-to-image where the role has nothing to describe. */
+    reference?: MidjourneyReference;
+    size?: string;
+    speed?: string;
+    mask?: string;
+};
+
+/**
+ * Assembles Midjourney's per-request fields. `prompt` is the exact string that will be sent, so an
+ * official flag anywhere in it — including one contributed by the system prompt — suppresses the
+ * field it would clash with.
+ *
+ * A masked edit sends no `size`: the source image defines the canvas, and snapping its real ratio
+ * (15:8 and the like) onto the whitelist would recompose the picture. Widening the frame is a
+ * separate gesture upstream (`size` or `--ar` without a mask), not something the mask flow does.
+ */
+function buildMidjourneyRequest(config: AiConfig, prompt: string, hasImages: boolean, mask?: string): MidjourneyRequest {
+    const role = midjourneyReference(config, Boolean(mask));
+    const size = role === "editor" || promptSetsAspectRatio(prompt) ? undefined : midjourneyRequestSize(config.size);
+    return {
+        role,
+        ...(hasImages ? { reference: role } : {}),
+        ...(size ? { size } : {}),
+        ...(promptSetsSpeed(prompt) ? {} : { speed: midjourneySpeed(config) }),
+        ...(mask ? { mask } : {}),
+    };
+}
 
 /**
  * Midjourney renders exactly this many images per submission and `n` cannot be lowered, so the
@@ -357,10 +414,26 @@ function midjourneyRequestSize(size: string) {
     ).value;
 }
 
-// Midjourney quality gear: "raw" leans on literal photographic detail, "standard" is the default
-// look. A value left over from a low/medium/high model must not be forwarded.
-function midjourneyQuality(config: AiConfig) {
-    return (config.quality || "").trim().toLowerCase() === "raw" ? "raw" : "standard";
+/**
+ * Midjourney's `speed`: relax (default, cheaper) or fast. This is NOT a quality setting — the model
+ * page says so outright, and `quality` is a forbidden field here. It shares `config.quality` for
+ * storage because that slot already carried Midjourney's old standard|raw gear; any value that is
+ * not "fast" (including those stale gears) means relax.
+ */
+function midjourneySpeed(config: AiConfig) {
+    return (config.quality || "").trim().toLowerCase() === "fast" ? "fast" : "relax";
+}
+
+/**
+ * Official flags written into the prompt win over our fields: the model page requires `size` and
+ * `--ar` (and `speed` and `--fast`/`--relax`) to agree whenever both are present, so when the prompt
+ * already carries one we simply omit ours rather than risk a mismatch.
+ */
+function promptSetsAspectRatio(prompt: string) {
+    return /(^|\s)--ar(\s|=|$)/i.test(prompt);
+}
+function promptSetsSpeed(prompt: string) {
+    return /(^|\s)--(fast|relax)(\s|$)/i.test(prompt);
 }
 
 // Both the tiered Firefly SKUs and Midjourney render exactly one submission per call: `n` may not be
@@ -544,6 +617,15 @@ function base64FileBytes(dataUrl: string) {
     return Math.floor((base64.length * 3) / 4);
 }
 async function prepareMaskEditFiles(sourceDataUrl: string, maskDataUrl: string): Promise<{ image: File; mask: File }> {
+    const { image, mask } = await prepareMaskEditImages(sourceDataUrl, maskDataUrl);
+    return {
+        image: dataUrlToFile({ id: "source", name: "image.png", type: "image/png", dataUrl: image }),
+        mask: dataUrlToFile({ id: "mask", name: "mask.png", type: "image/png", dataUrl: mask }),
+    };
+}
+
+/** The pairing itself, as data URIs — Midjourney takes the same pair over JSON rather than as files. */
+async function prepareMaskEditImages(sourceDataUrl: string, maskDataUrl: string): Promise<{ image: string; mask: string }> {
     const image = await loadImageElement(sourceDataUrl);
     const naturalWidth = image.naturalWidth || 1;
     const naturalHeight = image.naturalHeight || 1;
@@ -561,10 +643,7 @@ async function prepareMaskEditFiles(sourceDataUrl: string, maskDataUrl: string):
     if (!imagePng) imagePng = sourceDataUrl;
     const maskImage = await loadImageElement(maskDataUrl);
     const maskPng = renderToPngDataUrl(maskImage, width, height) || maskDataUrl;
-    return {
-        image: dataUrlToFile({ id: "source", name: "image.png", type: "image/png", dataUrl: imagePng }),
-        mask: dataUrlToFile({ id: "mask", name: "mask.png", type: "image/png", dataUrl: maskPng }),
-    };
+    return { image: imagePng, mask: maskPng };
 }
 
 function shouldFetchTaskContentImage(config: AiConfig) {
@@ -578,12 +657,18 @@ function shouldFetchTaskContentImage(config: AiConfig) {
     return isFireflyImageModel(config);
 }
 
+// Midjourney's model page asks for a 5-10s polling interval; the other families are fine at 2s.
+function imageTaskPollIntervalMs(config: AiConfig) {
+    return isMidjourneyImageModel(config) ? 5000 : 2000;
+}
+
 function imageTaskMaxAttempts(config: AiConfig) {
     // 4K and the tier-less SKU render at the model's own (unbounded) resolution, so give them the
     // long budget; the 1K/2K tiers and nano-banana finish well inside 4 minutes.
-    // Midjourney queues behind the shared pool and regularly takes several minutes, so it shares the
-    // long budget with 4K and the tier-less SKU; the 1K/2K tiers and nano-banana finish inside 4 min.
-    return isGptImage24kModel(config) || isGptImage2RatioModel(config) || isMidjourneyImageModel(config) ? 360 : 120;
+    // Midjourney queues behind the shared pool and regularly takes several minutes, so it gets the
+    // same 12-minute wall clock — just spread over fewer attempts at its slower interval.
+    if (isMidjourneyImageModel(config)) return 144;
+    return isGptImage24kModel(config) || isGptImage2RatioModel(config) ? 360 : 120;
 }
 
 function normalizeModelRatioSize(size: string) {
@@ -626,6 +711,7 @@ const IMAGE_TASK_SUCCESS_STATUSES = ["completed", "succeeded", "success", "finis
 async function pollImageTask(config: AiConfig, kind: ImageTaskKind, taskId: string, options?: RequestOptions) {
     const url = aiApiUrl(config, `/images/${kind}/${taskId}`);
     const maxAttempts = imageTaskMaxAttempts(config);
+    const pollIntervalMs = imageTaskPollIntervalMs(config);
     let lastStatus = "";
     let lastProgress = "";
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
@@ -653,7 +739,7 @@ async function pollImageTask(config: AiConfig, kind: ImageTaskKind, taskId: stri
             if (contentImage) return [contentImage];
             if (isGptImage24kModel(config) || isMidjourneyImageModel(config)) throw new Error("图片任务已完成，但接口没有返回图片 URL");
         }
-        await wait(2000, options?.signal);
+        await wait(pollIntervalMs, options?.signal);
     }
     // Name the last state the task reported. Without it a timeout is indistinguishable between "the
     // queue really is that slow" and "we never recognised the state the task ended in".
@@ -1155,10 +1241,18 @@ function parseGeminiImagePayload(payload: GeminiPayload) {
 }
 
 /** The size/quality fields each model family accepts, per its own model page. */
-function imageGenerationModelFields(requestConfig: AiConfig, requestSize: string | undefined, quality: string | undefined) {
+function imageGenerationModelFields(requestConfig: AiConfig, requestSize: string | undefined, quality: string | undefined, midjourney?: MidjourneyRequest) {
     // Midjourney: the whitelisted ratio goes in `size` verbatim and the tier lives in the model name,
-    // so no pixel math and no output_resolution/image_size — the docs call those out as rejected.
-    if (isMidjourneyImageModel(requestConfig)) return { ...(requestSize ? { size: requestSize } : {}), quality: midjourneyQuality(requestConfig) };
+    // so no pixel math and no resolution field. `quality` is forbidden — `speed` is the knob — and a
+    // flag already written into the prompt takes precedence over both of ours.
+    if (midjourney) {
+        return {
+            ...(midjourney.size ? { size: midjourney.size } : {}),
+            ...(midjourney.speed ? { speed: midjourney.speed } : {}),
+            ...(midjourney.reference ? { reference: midjourney.reference } : {}),
+            ...(midjourney.mask ? { mask: midjourney.mask } : {}),
+        };
+    }
     const tier = imageResolutionTier(requestConfig);
     if (tier) {
         return isGptImage2Model(requestConfig)
@@ -1183,8 +1277,10 @@ function imageGenerationModelFields(requestConfig: AiConfig, requestSize: string
  * `imageDataUrls` carries the references as data URIs, which the relay accepts alongside the
  * documented HTTPS URL form — this app keeps its images in the browser, so it has no URL to hand over.
  */
-async function postImageTask(requestConfig: AiConfig, prompt: string, imageDataUrls: string[], n: number, options?: RequestOptions) {
-    const kind: ImageTaskKind = imageDataUrls.length ? "edits" : "generations";
+async function postImageTask(requestConfig: AiConfig, prompt: string, imageDataUrls: string[], n: number, options?: RequestOptions, midjourney?: MidjourneyRequest) {
+    // The endpoint follows the payload — except for Midjourney, where it follows the reference role:
+    // only "editor" is an edit, every other role stays on /generations even when it carries images[].
+    const kind: ImageTaskKind = midjourney ? (midjourney.role === "editor" ? "edits" : "generations") : imageDataUrls.length ? "edits" : "generations";
     const quality = resolveImageQualityForRequest(requestConfig, normalizeQuality(requestConfig.quality));
     const useAsyncTask = shouldUseAsyncImageTask(requestConfig);
     const requestSize = useAsyncTask ? asyncRequestSize(requestConfig, quality) : resolveRequestSize(quality, requestConfig.size);
@@ -1201,7 +1297,7 @@ async function postImageTask(requestConfig: AiConfig, prompt: string, imageDataU
             prompt: withSystemPrompt(requestConfig, prompt),
             n: imageRequestCount(requestConfig, n),
             ...(imageDataUrls.length ? { images: imageDataUrls } : {}),
-            ...imageGenerationModelFields(requestConfig, requestSize, quality),
+            ...imageGenerationModelFields(requestConfig, requestSize, quality, midjourney),
             // background / output_format are "仅模型页列出时可用", and only gpt-image-2 lists them.
             // `stream` does not appear in the contract's field table at all, so it is no longer sent.
             ...(gptImageBackground(requestConfig) ? { background: gptImageBackground(requestConfig) } : {}),
@@ -1224,7 +1320,8 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
         }
     }
     try {
-        return await postImageTask(requestConfig, prompt, [], n, options);
+        const midjourney = isMidjourneyImageModel(requestConfig) ? buildMidjourneyRequest(requestConfig, withSystemPrompt(requestConfig, prompt), false) : undefined;
+        return await postImageTask(requestConfig, prompt, [], n, options, midjourney);
     } catch (error) {
         throw new Error(readAxiosError(error, "请求失败"));
     }
@@ -1242,13 +1339,23 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
             throw new Error(readAxiosError(error, "请求失败"));
         }
     }
-    // Midjourney has no inpainting endpoint: /edits would silently ignore the mask and repaint the
-    // whole frame, so fail loudly instead of returning a plausible-looking wrong image.
-    if (mask && isMidjourneyImageModel(requestConfig)) throw new Error("Midjourney 暂不支持蒙版局部编辑，请改用 gpt-image-2");
-    if (isMidjourneyImageModel(requestConfig) && references.length > MIDJOURNEY_MAX_REFERENCE_IMAGES) {
-        throw new Error(`Midjourney 最多支持 ${MIDJOURNEY_MAX_REFERENCE_IMAGES} 张参考图，请减少参考图数量`);
+    if (isMidjourneyImageModel(requestConfig)) {
+        const role = midjourneyReference(requestConfig, Boolean(mask));
+        const maxReferences = midjourneyMaxReferenceImages(role);
+        if (maxReferences && references.length > maxReferences) {
+            throw new Error(`Midjourney ${role === "editor" ? "局部编辑只能使用 1 张源图" : `的「改已有物体」最多支持 ${maxReferences} 张参考图`}，请减少参考图数量`);
+        }
     }
     try {
+        // Midjourney routes by reference role rather than by payload, and its masked edit is JSON on
+        // /images/edits — not the multipart form the other families use — so it branches out here.
+        if (isMidjourneyImageModel(requestConfig)) {
+            const source = references[0];
+            const maskPair = mask && source ? await prepareMaskEditImages(await imageToDataUrl(source), mask.dataUrl) : undefined;
+            const imageDataUrls = maskPair ? [maskPair.image] : await Promise.all(references.map(async (image) => compressReferenceImage(await imageToDataUrl(image))));
+            const midjourney = buildMidjourneyRequest(requestConfig, withSystemPrompt(requestConfig, requestPrompt), imageDataUrls.length > 0, maskPair?.mask);
+            return await postImageTask(requestConfig, requestPrompt, imageDataUrls, n, options, midjourney);
+        }
         // Firefly (gpt-image-2 tier-less and 1K/2K/4K, nano-banana) and Midjourney reference edits
         // without a mask → unified JSON /images/edits with images[]. Masked edits stay on the
         // multipart form below, which has to pair the source and the mask as files.

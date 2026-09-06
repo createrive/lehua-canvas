@@ -2,6 +2,8 @@
 
 ## Unreleased
 
++ [调整] Midjourney 迁移到渠道新契约：模型改名为 midjourney-1k / midjourney-2k，画质档换成 Relax / Fast 速度档，比例白名单更新为官网 15 项。
++ [新增] Midjourney 支持参考图角色（画面素材 / 只借风格 / 改已有物体 / 风格板）与蒙版局部编辑。
 + [新增] 新增 midjourney-8.2-1k / midjourney-8.2-2k 生图模型，支持其专属的比例白名单与 standard / raw 画质；一次提交返回的 4 张图会一次性铺满结果，设置面板对应改为「生成次数」。
 + [新增] gpt-image-2 支持透明背景，生图工作台与画布均可选择背景模式（自动/不透明/透明）。
 + [调整] 无档位后缀的 gpt-image-2 SKU 按比例直传 size 且不再发送 quality，画质面板仅对带档位的 SKU 显示。
