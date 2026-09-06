@@ -48,3 +48,5 @@ description: 当前版本已实现但仍需人工验证的变更项
 - 待观察：Midjourney 的参考图和蒙版仍以 data URI 放在 `images[]` / `mask` 里，而新文档明文要求 HTTPS URL。**这是本次最大的未知数**，若被拒需要改为禁用 MJ 图生图与蒙版；文生图不受影响。
 - 图片下载校验：远程图片下载时校验响应的 content-type，非图片（例如代理缺失时返回的 HTML）直接报「图片下载失败」，不再存成无法解码的 Blob 并显示成带 1024x1024 假尺寸的空白结果卡。
 - 本地开发：`npm run dev` 现在会真实执行 `functions/api/` 下的 Cloudflare Pages Functions（image-proxy、prompt-source），此前本地 `/api/*` 会落到 SPA fallback 返回 index.html，导致 Midjourney 结果在本地永远显示不出来。
+- Midjourney 提示词开关过滤：`--turbo`（1k / 2k 都不支持）一律从提示词里移除；`--hd` 只在 midjourney-1k 上移除，midjourney-2k 保留。其余官网参数（`--stylize` `--v` `--niji` `--no` `--seed` 等）一律原样透传，非 Midjourney 模型的提示词完全不改写。
+- Midjourney 比例参数识别补全 `--aspect`（`--ar` 的官方长写法），提示词里出现任一写法时都不再发送面板的 `size`，避免两者不一致被拒。

@@ -430,10 +430,37 @@ function midjourneySpeed(config: AiConfig) {
  * already carries one we simply omit ours rather than risk a mismatch.
  */
 function promptSetsAspectRatio(prompt: string) {
-    return /(^|\s)--ar(\s|=|$)/i.test(prompt);
+    // --aspect is the long form of --ar; missing it would let our `size` contradict the prompt.
+    return /(^|\s)--(ar|aspect)(\s|=|$)/i.test(prompt);
 }
 function promptSetsSpeed(prompt: string) {
     return /(^|\s)--(fast|relax)(\s|$)/i.test(prompt);
+}
+
+// Midjourney's tier comes from the model name, and 2K is the only one --hd means anything on.
+function isMidjourney2kModel(config: AiConfig) {
+    return (config.model || config.imageModel || "").toLowerCase().includes("2k");
+}
+
+/**
+ * Flags the model rejects outright, removed from the prompt rather than passed through. --turbo is
+ * unsupported on both tiers; --hd asks for 2K, so on midjourney-1k the model page calls it a
+ * mistake while on midjourney-2k it is legitimate and kept.
+ *
+ * This is the one place the prompt is rewritten. Unlike --ar and --fast — which have a field of ours
+ * to stand down for — these have no counterpart, and leaving one in gets the whole submission
+ * rejected. Every other official flag is passed through untouched.
+ */
+function stripUnsupportedMidjourneyFlags(prompt: string, config: AiConfig) {
+    // Literal regexes rather than RegExp-from-template: `\s` inside a template literal collapses to
+    // a bare "s", which silently turns the pattern into nonsense that matches almost nothing.
+    const pattern = isMidjourney2kModel(config) ? /(^|\s)--turbo(?=\s|$)/gi : /(^|\s)--(hd|turbo)(?=\s|$)/gi;
+    const stripped = prompt.replace(pattern, "$1");
+    // Tidy the gap the removal leaves behind without touching the blank line the system prompt adds.
+    return stripped
+        .replace(/[ \t]{2,}/g, " ")
+        .replace(/[ \t]+\n/g, "\n")
+        .trim();
 }
 
 // Both the tiered Firefly SKUs and Midjourney render exactly one submission per call: `n` may not be
@@ -1290,11 +1317,12 @@ async function postImageTask(requestConfig: AiConfig, prompt: string, imageDataU
     // re-hosted URLs anyway, and nano-banana's page recommends it too.
     const useUrlResponseFormat = isFireflyImageModel(requestConfig) || isMidjourneyImageModel(requestConfig);
     const useOpenAiAsyncExtras = !useFireflyFields && !isMidjourneyImageModel(requestConfig);
+    const fullPrompt = withSystemPrompt(requestConfig, prompt);
     const response = await axios.post<ImageApiResponse>(
         aiApiUrl(requestConfig, `/images/${kind}`),
         {
             model: requestConfig.model,
-            prompt: withSystemPrompt(requestConfig, prompt),
+            prompt: midjourney ? stripUnsupportedMidjourneyFlags(fullPrompt, requestConfig) : fullPrompt,
             n: imageRequestCount(requestConfig, n),
             ...(imageDataUrls.length ? { images: imageDataUrls } : {}),
             ...imageGenerationModelFields(requestConfig, requestSize, quality, midjourney),
