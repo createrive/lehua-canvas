@@ -63,18 +63,33 @@ export async function imageToDataUrl(image: { url?: string; dataUrl?: string; st
     return blobToDataUrl(await fetchImageBlob(url));
 }
 
+/**
+ * A 200 is not proof of an image. A missing proxy (a dev server answering /api/* from the SPA
+ * fallback) and an upstream error page both come back as HTML, and storing that yields a blob that
+ * cannot decode — for which readImageMeta then reports its 1024x1024 default, so the result card
+ * looks like a success and renders blank. Rejecting it here turns that into a real failure, and on
+ * the proxy path lets the direct fetch below have a try.
+ */
+async function readImageResponse(response: Response) {
+    const contentType = (response.headers.get("content-type") || "").toLowerCase();
+    if (contentType && !contentType.startsWith("image/") && !contentType.startsWith("application/octet-stream")) {
+        throw new Error("图片下载失败：返回的不是图片");
+    }
+    return response.blob();
+}
+
 export async function fetchImageBlob(url: string) {
     if (url.startsWith("http") && typeof window !== "undefined") {
         try {
             const response = await fetch(`/api/image-proxy?url=${encodeURIComponent(url)}`);
-            if (response.ok) return response.blob();
+            if (response.ok) return await readImageResponse(response);
         } catch {
             // Fall back to direct fetch below.
         }
     }
     const response = await fetch(url);
     if (!response.ok) throw new Error("图片下载失败");
-    return response.blob();
+    return readImageResponse(response);
 }
 
 export async function deleteStoredImages(keys: Iterable<string>) {

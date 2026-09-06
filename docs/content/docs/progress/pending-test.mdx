@@ -46,3 +46,5 @@ description: 当前版本已实现但仍需人工验证的变更项
 - Midjourney 提示词参数优先：提示词里写了 `--ar` 时不再发送 `size`，写了 `--fast` / `--relax` 时不再发送 `speed`，避免两者不一致被渠道拒绝。
 - Midjourney 轮询间隔按模型页要求从 2 秒放宽到 5 秒（总等待预算仍约 12 分钟），其他模型保持 2 秒。
 - 待观察：Midjourney 的参考图和蒙版仍以 data URI 放在 `images[]` / `mask` 里，而新文档明文要求 HTTPS URL。**这是本次最大的未知数**，若被拒需要改为禁用 MJ 图生图与蒙版；文生图不受影响。
+- 图片下载校验：远程图片下载时校验响应的 content-type，非图片（例如代理缺失时返回的 HTML）直接报「图片下载失败」，不再存成无法解码的 Blob 并显示成带 1024x1024 假尺寸的空白结果卡。
+- 本地开发：`npm run dev` 现在会真实执行 `functions/api/` 下的 Cloudflare Pages Functions（image-proxy、prompt-source），此前本地 `/api/*` 会落到 SPA fallback 返回 index.html，导致 Midjourney 结果在本地永远显示不出来。
