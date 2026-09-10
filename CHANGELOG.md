@@ -2,6 +2,9 @@
 
 ## Unreleased
 
++ [调整] 参考图与蒙版改为先上传到 Cloudflare R2、再以公网 HTTPS 链接提交给渠道（gpt-image-2.5 起只接受链接）；未配置 R2 的部署自动回退成原先的 data URI。
++ [新增] 新增 gpt-image-2.5 生图模型：无档位的 flare / sunburst 只透传比例 size，带档位的 -1k / -2k / -4k 与 gpt-image-2 同档位完全一致，支持分辨率、画质、背景、参考图与蒙版局部编辑。
++ [调整] gpt-image-2 与 gpt-image-2.5 带档位 SKU 的画质档扩展为 低 / 中 / 高 / 超高 / 极高（low / medium / high / xhigh / max）。
 + [调整] Midjourney 迁移到渠道新契约：模型改名为 midjourney-1k / midjourney-2k，画质档换成 Relax / Fast 速度档，比例白名单更新为官网 15 项。
 + [新增] Midjourney 支持参考图角色（画面素材 / 只借风格 / 改已有物体 / 风格板）与蒙版局部编辑。
 + [调整] Midjourney 提示词里不被支持的开关会被过滤：`--turbo` 两个档位都删，`--hd` 仅在 1k 档删除、2k 档保留；同时识别 `--ar` 的长写法 `--aspect`。

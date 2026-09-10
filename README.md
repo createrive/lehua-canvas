@@ -29,6 +29,7 @@
 - 本地 Agent：通过本机 Canvas Agent 连接 Codex / Claude Code，让 Agent 通过 MCP 操作当前画布；
 - Codex App 插件：提供 Codex app 插件，安装后会自动注册 MCP 并尝试拉起本地 Agent。
 - 提示词库：浏览器前端直连多个 GitHub 开源项目，并缓存到 IndexedDB。
+- 登录门禁（可选）：部署在 Cloudflare Pages 时可开启邀请制访问，只有名单内的账号能打开站点，管理员在 `/admin` 增删用户；门禁只管能否进站，不保存任何用户配置。
 
 完整功能说明见 [功能介绍](docs/content/docs/overview/features.mdx)。
 

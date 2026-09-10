@@ -97,7 +97,7 @@
 | 正式域名 | `canvas.lehua.chat`（另有 `lehua-canvas.pages.dev`） |
 | Cloudflare 账号 ID | `<账号 ID>` |
 | 部署目录 | `web/dist` |
-| Functions | 仓库根目录 `functions/`（`image-proxy`、`prompt-source`），wrangler 自动打包 |
+| Functions | 仓库根目录 `functions/`（`image-proxy`、`prompt-source`、`uploads`、登录门禁），wrangler 自动打包 |
 
 部署两步：
 
@@ -111,12 +111,83 @@ CLOUDFLARE_ACCOUNT_ID=<账号 ID> npx wrangler pages deploy web/dist --project-n
 
 注意事项：
 
-- **`CLOUDFLARE_ACCOUNT_ID` 不能省。** 缺了它 wrangler 会在"列出账号"这步失败，并误报成 `authentication may have expired / Try running wrangler login`。凭据其实是好的（`~/.wrangler/config/default.toml` 里有 refresh_token，scopes 含 `pages:write`、`offline_access`），**不需要重新登录**，加上账号 ID 即可。
+- **`CLOUDFLARE_ACCOUNT_ID` 不能省。** 缺了它 wrangler 会在"列出账号"这步失败，并误报成 `authentication may have expired / Try running wrangler login`，加上账号 ID 即可。
+- **凭据现在走用户环境变量 `CLOUDFLARE_API_TOKEN`**（自定义 token，权限：Account 的 Cloudflare Pages:Edit、D1:Edit、Account Settings:Read，以及 User Details:Read）。wrangler 自己那套 OAuth 登录**已经失效**（refresh token 挂了，日志里是 `Token refresh failed`），别再照着 `~/.wrangler/config/default.toml` 里的 scopes 判断能做什么——环境变量里的 token 优先级更高，会直接覆盖 OAuth。
 - `--commit-dirty=true` 表示部署与 git 状态无关，工作区脏也能发；本仓库是 fork，本地 main 与 `origin/main` 长期分叉，**推不推 GitHub 都不影响线上**。
-- 验证是否发布成功：比对 `web/dist/assets/` 的文件名 hash 与 `curl -s https://canvas.lehua.chat/ | grep -oE 'assets/index-[A-Za-z0-9_-]+\.(js|css)'` 的结果是否一致。
+- 验证是否发布成功：门禁开启后未登录 curl 拿到的是登录页，**比对产物 hash 那招已经失效**。改用 `curl -s https://canvas.lehua.chat/ | grep -o "<title>[^<]*</title>"`，出现 `登录 · 无限画布` 说明新版本和门禁都上去了；要确认具体是哪次部署，查 Pages API 的 `latest_deployment.id`。
+
+## 登录门禁
+
+线上站点用 Pages Functions 中间件做访问门禁：名单里的人才能打开 `canvas.lehua.chat`，API Key 等配置仍然只存在各自浏览器里，服务端不保存任何个人数据。
+
+代码位置：
+
+| 文件 | 作用 |
+| --- | --- |
+| `functions/_middleware.js` | 拦所有非静态请求，无有效会话就直接返回登录页 |
+| `functions/api/auth/*` | 登录、登出、当前会话 |
+| `functions/api/admin/users*` | 管理员的名单增删改（仅 admin 角色） |
+| `functions-shared/*` | 会话签名、PBKDF2 口令哈希、D1 读写；**故意放在 `functions/` 外**，否则会被 Pages 当成路由 |
+| `web/public/_routes.json` | 把 `/assets/*`、`/icons/*`、`/logo.svg` 排除在 Functions 之外 |
+| `web/src/pages/admin` | 管理员的用户管理页（`/admin`） |
+
+线上已配好（2026-09-05）：D1 库 `lehua-canvas-auth`，UUID `<D1 库 ID>`，APAC 区域，在 Pages 生产环境绑成 `DB`；`AUTH_SESSION_SECRET`、`ROOT_ADMIN_USER`、`ROOT_ADMIN_PASSWORD` 三个 Secret 都在生产环境。**preview 环境什么都没配**，所以非 main 分支发出来的 preview URL 是不设防的。
+
+**开关就是 `AUTH_SESSION_SECRET`**：没配这个变量，中间件直接放行，本地 `bun run dev`、Docker、Render 都保持原样。
+
+一次性配置（Cloudflare Dashboard）：
+
+```bash
+npx wrangler d1 create lehua-canvas-auth --location=apac
+```
+
+1. Pages 项目 → Settings → Bindings → D1 database，变量名必须是 `DB`，指向上面这个库；`users` 表首次访问时自动建，不用手动迁移。
+2. Pages 项目 → Settings → Variables and Secrets，加 `AUTH_SESSION_SECRET`（随机串，建议 `openssl rand -base64 32`，存成 Secret）、`ROOT_ADMIN_USER`、`ROOT_ADMIN_PASSWORD`（应急管理员，存成 Secret）。可选 `AUTH_PBKDF2_ITERATIONS`。
+3. **重新部署一次**，绑定和变量才会生效。这一步只在改绑定/改环境变量时需要；之后加人删人都在 `/admin` 页面点，即时生效，不用再发版。
+
+注意事项：
+
+- **应急管理员不进数据库**，界面上删不掉也停不了，专门用来防止把自己锁在外面；换它只能改环境变量并重新部署。
+- 停用、改密、删除都是**下一个请求立刻生效**：中间件每次都回查 D1，改密时用 `password_changed_at` 作废更早签发的会话。时间戳统一用毫秒，秒级精度会漏掉"同一秒内改密"的旧会话。
+- `_routes.json` 把静态资源排除在门禁外，是为了省 Functions 调用；代价是未登录也能下到 JS bundle（本项目本来就开源），但进不了站、拿不到任何数据。
+- 口令哈希默认 PBKDF2-SHA256 **10000 轮**，是为了卡在 Workers 免费版 10ms CPU 预算内。升到付费版可以把 `AUTH_PBKDF2_ITERATIONS` 调高，哈希串自带轮数，老口令照样能验。
+- 门禁只保护 Pages 这条线，Docker / Render / 本地 dev 都不经过 Functions，别把那几个入口开到公网。
+
+本地调试（会用本地 D1，不碰线上数据）：
+
+```bash
+cd web && npm run build
+```
+
+```bash
+npx wrangler pages dev web/dist --d1 DB=local-auth-db --binding AUTH_SESSION_SECRET=dev-secret ROOT_ADMIN_USER=root ROOT_ADMIN_PASSWORD=rootpass123 --port 8788
+```
+
+## 参考图图床（R2）
+
+渠道的统一图像契约要求 `images[]` / `mask` 是公网 HTTPS 链接，gpt-image-2.5 起强制。本站的图只存在浏览器 IndexedDB 里，所以发请求前先把这一张写进 R2，换一个渠道服务端能匿名抓取的地址。
+
+| 文件 | 作用 |
+| --- | --- |
+| `functions/api/uploads.js` | POST 原始二进制，按 SHA-256 内容寻址写入 R2，返回 `{ url }`；**要登录**，不是开放图床 |
+| `functions/api/uploads/[key].js` | GET 读回图片，**免门禁**（渠道匿名抓取带不了 cookie），走 `caches.default` 边缘缓存 |
+| `web/src/services/image-host.ts` | 前端 `toHostedImageUrl`，进程内按内容哈希缓存，失败一律回退 data URI |
+
+一次性配置（Cloudflare Dashboard）：
+
+1. 建 R2 桶 `lehua-canvas-uploads`，加一条生命周期规则：对象创建 **7 天**后删除。这些链接只是给渠道临时抓取用的，画布里的图始终以本地 IndexedDB 为准，过期不影响任何已有作品。
+2. Pages 项目 → Settings → Bindings → R2 bucket，变量名 `UPLOADS` 指向该桶，生产和 preview 都加。
+3. 重新部署一次才生效。
+
+注意事项：
+
+- **没绑 `UPLOADS` 就返回 501**，前端自动回退成 data URI，本地 dev、Docker、别人 fork 的静态部署都保持原样。也因此 **HTTPS 链接这条路径在本地跑不出来**（既没有 R2，`localhost` 渠道也抓不到），只能部署后在 `canvas.lehua.chat` 上验证。
+- 可选 `R2_PUBLIC_BASE`：将来给桶挂了自定义域（如 `https://img.lehua.chat`）就填上，返回的链接自动改用它、不再经过 Function，代码不用动。
+- key 是 SHA-256 所以猜不出来，但**拿到链接的人就能看到那张图**——这是"让渠道能抓取"的必要代价，配合 7 天清理接受它。
 
 ## 项目注意事项
 
 - 当前画布项目和“我的素材”主要保存在浏览器本地，不要在文档中误写成已支持云同步。
 - 当前 AI API Key 存在浏览器本地，并由前端直接请求 OpenAI 兼容接口；涉及安全说明时要写清楚。
+- 登录门禁只决定谁能进站，不保存任何用户设置；文档里不要写成"账号系统"或暗示配置会跟着账号走。
 - Docker 静态资源路径目前仍是待办项，文档中不要过度承诺生产部署已经完全验证。

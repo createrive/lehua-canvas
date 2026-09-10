@@ -43,10 +43,13 @@ function aspectOptionsForModel(isMidjourney: boolean) {
     return isMidjourney ? midjourneyAspectOptions : sharedAspectOptions;
 }
 
+// gpt-image-2 的带档位 SKU（-1k / -2k / -4k）现在有五档细节画质，与分辨率档位无关。
 const qualityOptions = [
     { value: "low", label: "低" },
     { value: "medium", label: "中" },
     { value: "high", label: "高" },
+    { value: "xhigh", label: "超高" },
+    { value: "max", label: "极高" },
 ];
 
 // Midjourney has no quality field at all — the model page forbids sending one. What it has is a
@@ -94,7 +97,7 @@ function normalizeQualityValue(quality: string, isMidjourney: boolean) {
     // Midjourney stores its speed gear in this same slot, so anything that isn't "fast" — including
     // the standard/raw gears it used to hold — means relax.
     if (isMidjourney) return value === "fast" ? "fast" : "relax";
-    return value === "low" || value === "medium" || value === "high" ? value : "high";
+    return qualityOptions.some((item) => item.value === value) ? value : "high";
 }
 
 function normalizeReferenceValue(reference: string) {
@@ -118,23 +121,30 @@ type ImageSettingsPanelProps = {
 export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = true, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5", maxCount = 15, quickCount = 10, imageModel, hasReferences = false }: ImageSettingsPanelProps) {
     const count = Math.max(1, Math.min(maxCount, Math.floor(Math.abs(Number(config.count)) || 1)));
     const activeSize = config.size || "auto";
-    // Only gpt-image-2 accepts arbitrary aspect ratios and a background mode; nano-banana and
-    // Midjourney are limited to fixed whitelists. Each call site passes the current image model
-    // (canvas uses config.model, the image page uses config.imageModel), so strip the channel prefix.
+    // Only gpt-image-2 accepts arbitrary aspect ratios and a background mode; gpt-image-2.5,
+    // nano-banana and Midjourney are limited to fixed whitelists. Each call site passes the current
+    // image model (canvas uses config.model, the image page uses config.imageModel), so strip the
+    // channel prefix. Only the TIER-LESS gpt-image-2.5 is carved out of the gpt-image-2 test: its
+    // model page lists neither background nor quality, and its ten ratios are exactly the shared
+    // presets. Its -1k / -2k / -4k siblings carry the full gpt-image-2 field set, so they keep the
+    // quality, background and custom-ratio controls.
     const activeModel = modelOptionName(imageModel || "");
-    const isGptImage = /gpt-image-2/i.test(activeModel);
+    const isTieredModel = /(1k|2k|4k)/i.test(activeModel);
+    const isTierlessGptImage25 = /gpt-image-2\.5/i.test(activeModel) && !isTieredModel;
+    const isGptImage = /gpt-image-2/i.test(activeModel) && !isTierlessGptImage25;
     const isMidjourney = /midjourney/i.test(activeModel);
     const visibleAspectOptions = aspectOptionsForModel(isMidjourney);
-    const normalizedSize = normalizeAspectValue(activeSize, visibleAspectOptions, isMidjourney);
+    const snapRatios = isMidjourney || isTierlessGptImage25;
+    const normalizedSize = normalizeAspectValue(activeSize, visibleAspectOptions, snapRatios);
     // Only gpt-image-2 exposes the custom-ratio input, so a stray custom ratio left in the config must
     // not blank out the preset row for the whitelist models — it is snapped to the nearest preset.
     const customActive = isGptImage && isCustomRatio(activeSize);
     const selectedAspect = customActive ? undefined : visibleAspectOptions.find((item) => item.value === normalizedSize);
     const activeQuality = normalizeQualityValue(config.quality, isMidjourney);
     const activeBackground = normalizeBackgroundValue(config.imageBackground);
-    // The quality knob belongs to the tiered gpt-image-2 SKUs (tier-less gpt-image-2 has no such
-    // parameter) and to Midjourney, which uses a different pair of values entirely.
-    const showQuality = isMidjourney || (isGptImage && /(1k|2k|4k)/i.test(activeModel));
+    // The quality knob belongs to the tiered gpt-image-2 / gpt-image-2.5 SKUs (the tier-less ones
+    // have no such parameter) and to Midjourney, which uses a different pair of values entirely.
+    const showQuality = isMidjourney || (isGptImage && isTieredModel);
     const activeQualityOptions = isMidjourney ? midjourneySpeedOptions : qualityOptions;
     const qualityLabel = isMidjourney ? "速度" : "画质";
     const activeReference = normalizeReferenceValue(config.imageReference);
@@ -238,7 +248,7 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                 {showQuality ? (
                     <div className="space-y-2.5">
                         <SettingTitle color={theme.node.muted}>{qualityLabel}</SettingTitle>
-                        <div className={`grid gap-2.5 ${isMidjourney ? "grid-cols-2" : "grid-cols-3"}`}>
+                        <div className={`grid gap-2.5 ${isMidjourney ? "grid-cols-2" : "grid-cols-5"}`}>
                             {activeQualityOptions.map((item) => (
                                 <OptionPill key={item.value} selected={activeQuality === item.value} theme={theme} onClick={() => onConfigChange("quality", item.value)}>
                                     {item.label}

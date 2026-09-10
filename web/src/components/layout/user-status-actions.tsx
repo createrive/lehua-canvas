@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { BookOpen, Keyboard, Settings2 } from "lucide-react";
 
+import { AccountMenu } from "@/components/layout/account-menu";
 import { AnimatedThemeToggler } from "@/components/ui/animated-theme-toggler";
 import { DOCS_URL } from "@/constant/env";
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -37,6 +38,7 @@ export function UserStatusActions({ showConfig = true, variant = "default", onOp
                     <Keyboard className="size-4" />
                 </button>
             ) : null}
+            <AccountMenu className={naturalIconClass} style={iconStyle} />
         </div>
     );
 }
