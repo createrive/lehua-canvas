@@ -8,6 +8,7 @@ import { ImageSettingsPanel } from "@/components/image-settings-panel";
 import { ModelPicker } from "@/components/model-picker";
 import { PromptSelectDialog } from "@/components/prompts/prompt-select-dialog";
 import { AssetPickerModal, type InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
+import { useFileDrop } from "@/hooks/use-file-drop";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { checkerboardStyle, imageHasAlpha } from "@/lib/image-alpha";
 import { imageReferenceLabel } from "@/lib/image-reference-prompt";
@@ -108,8 +109,15 @@ export default function ImagePage() {
         void refreshLogs();
     }, []);
 
-    const addReferences = async (files?: FileList | null) => {
-        const imageFiles = Array.from(files || []).filter((file) => file.type.startsWith("image/"));
+    const addReferences = async (files?: FileList | File[] | null) => {
+        const selectedFiles = Array.from(files || []);
+        const imageFiles = selectedFiles.filter((file) => file.type.startsWith("image/"));
+        // 拖进来的东西不挑：截图、文档、压缩包都可能落在这里，全被过滤掉时要说一声，
+        // 否则只是没反应，用户不知道是没接住还是不支持。
+        if (!imageFiles.length) {
+            if (selectedFiles.length) message.error("只能添加图片文件");
+            return;
+        }
         const nextReferences = await Promise.all(
             imageFiles.map(async (file) => {
                 const image = await uploadImage(file);
@@ -118,6 +126,9 @@ export default function ImagePage() {
         );
         setReferences((value) => [...value, ...nextReferences]);
     };
+
+    // 整张左栏都接拖拽，落点只高亮参考图那一格——拖到一半松手落空是这类功能最常见的抱怨。
+    const { dragging, dropHandlers } = useFileDrop((files) => void addReferences(files));
 
     const addReferencesFromClipboard = async () => {
         try {
@@ -359,7 +370,7 @@ export default function ImagePage() {
                 </aside>
 
                 <section className="grid gap-3 lg:min-h-0 lg:overflow-hidden xl:grid-cols-[420px_minmax(0,1fr)]">
-                    <div className="thin-scrollbar flex flex-col rounded-lg border border-stone-200 bg-card p-4 shadow-sm dark:border-stone-800 lg:min-h-0 lg:overflow-y-auto">
+                    <div className="thin-scrollbar flex flex-col rounded-lg border border-stone-200 bg-card p-4 shadow-sm dark:border-stone-800 lg:min-h-0 lg:overflow-y-auto" {...dropHandlers}>
                         <div>
                             <div className="flex items-start justify-between gap-3">
                                 <div className="min-w-0">
@@ -405,7 +416,7 @@ export default function ImagePage() {
                                     </div>
                                 </div>
                                 <div
-                                    className="hover-scrollbar hover-scrollbar-hint flex min-h-24 w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden rounded-lg border border-dashed border-stone-300 p-2 pb-3 overscroll-x-contain dark:border-stone-700"
+                                    className={`hover-scrollbar hover-scrollbar-hint flex min-h-24 w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden rounded-lg border border-dashed p-2 pb-3 transition-colors overscroll-x-contain ${dragging ? "border-stone-900 bg-stone-100 dark:border-stone-200 dark:bg-stone-900" : "border-stone-300 dark:border-stone-700"}`}
                                     onWheel={(event) => {
                                         if (event.currentTarget.scrollWidth <= event.currentTarget.clientWidth) return;
                                         event.preventDefault();
@@ -427,7 +438,7 @@ export default function ImagePage() {
                                             </button>
                                         </div>
                                     ))}
-                                    {!references.length ? <div className="flex min-w-full items-center justify-center text-sm text-stone-500">暂无参考图</div> : null}
+                                    {!references.length ? <div className="flex min-w-full items-center justify-center text-sm text-stone-500">{dragging ? "松开即可添加参考图" : "暂无参考图，可直接把图片拖进来"}</div> : null}
                                 </div>
                             </div>
 
