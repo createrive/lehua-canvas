@@ -1,7 +1,8 @@
-import { useEffect, useId, useMemo, useState } from "react";
-import { Cpu } from "lucide-react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { Check, ChevronDown, Cpu } from "lucide-react";
 
-import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger } from "@/components/ui/select";
+import { activeImageModelFamily, imageModelFamilyGroups } from "@/lib/image-model-family";
 import { cn } from "@/lib/utils";
 import { modelOptionLabel, modelOptionName, selectableModelsByCapability, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
 
@@ -21,6 +22,27 @@ export function ModelPicker({ config, value, onChange, capability, className, fu
     const [open, setOpen] = useState(false);
     const options = useMemo(() => Array.from(new Set([...(config.channelMode === "local" && !capability ? [value] : []), ...selectableModelsByCapability(config, capability)].filter((model): model is string => Boolean(model)))), [capability, config, value]);
     const current = value || "";
+    // 生图模型已经多到一屏放不下，所以只有生图下拉先分系列；系列只剩一个时分组没有意义，照旧平铺。
+    const familyGroups = useMemo(() => (capability === "image" ? imageModelFamilyGroups(options) : []), [capability, options]);
+    const grouped = familyGroups.length > 1;
+    // 用户在弹层里切到别的系列时记在这里；弹层一关就清空，下次打开重新跟着选中的模型走。
+    const [browsingFamily, setBrowsingFamily] = useState("");
+    const [showFamilies, setShowFamilies] = useState(false);
+    const activeFamily = useMemo(() => {
+        if (!grouped) return "";
+        if (browsingFamily && familyGroups.some((group) => group.key === browsingFamily)) return browsingFamily;
+        return activeImageModelFamily(familyGroups, current);
+    }, [browsingFamily, current, familyGroups, grouped]);
+    const activeGroup = familyGroups.find((group) => group.key === activeFamily);
+    const visibleOptions = grouped ? activeGroup?.models || [] : options;
+
+    // 选了系列就顺手把模型切到该系列的第一个，免得弹层一关只改了系列、模型还停在别的系列上。
+    const selectFamily = (key: string) => {
+        const group = familyGroups.find((item) => item.key === key);
+        setBrowsingFamily(key);
+        setShowFamilies(false);
+        if (group && !group.models.includes(current)) onChange(group.models[0]);
+    };
 
     useEffect(() => {
         const closeOtherPicker = (event: Event) => {
@@ -37,6 +59,8 @@ export function ModelPicker({ config, value, onChange, capability, className, fu
             onOpenChange={(nextOpen) => {
                 if (nextOpen && !options.length && config.channelMode === "local") onMissingConfig?.();
                 if (nextOpen) window.dispatchEvent(new CustomEvent("model-picker-open", { detail: pickerId }));
+                if (!nextOpen) setBrowsingFamily("");
+                setShowFamilies(false);
                 setOpen(nextOpen);
             }}
             onValueChange={onChange}
@@ -65,8 +89,26 @@ export function ModelPicker({ config, value, onChange, capability, className, fu
                 onPointerDown={(event) => event.stopPropagation()}
                 onMouseDown={(event) => event.stopPropagation()}
             >
-                {options.length ? (
-                    options.map((model) => (
+                {grouped ? (
+                    <>
+                        <FamilyRow onClick={() => setShowFamilies((previous) => !previous)}>
+                            <span className="shrink-0 text-xs text-muted-foreground">模型系列</span>
+                            <span className="min-w-0 flex-1 truncate text-left font-medium">{activeGroup?.label || ""}</span>
+                            <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", showFamilies && "rotate-180")} />
+                        </FamilyRow>
+                        <SelectSeparator />
+                    </>
+                ) : null}
+                {grouped && showFamilies ? (
+                    familyGroups.map((group) => (
+                        <FamilyRow key={group.key} onClick={() => selectFamily(group.key)}>
+                            <span className="min-w-0 flex-1 truncate text-left">{group.label}</span>
+                            <span className="shrink-0 text-xs text-muted-foreground">{group.models.length}</span>
+                            <Check className={cn("size-4 shrink-0", group.key === activeFamily ? "opacity-100" : "opacity-0")} />
+                        </FamilyRow>
+                    ))
+                ) : visibleOptions.length ? (
+                    visibleOptions.map((model) => (
                         <SelectItem key={model} value={model} textValue={modelOptionLabel(config, model)}>
                             <ModelLabel config={config} model={model} />
                         </SelectItem>
@@ -85,6 +127,26 @@ function emptyModelLabel(config: AiConfig, capability?: ModelCapability) {
     const label = capability === "image" ? "生图" : capability === "video" ? "视频" : capability === "text" ? "文本" : capability === "audio" ? "音频" : "";
     if (capability && config.models.length) return "请先在上方配置可选模型";
     return config.models.length ? `暂无匹配的${label}模型` : "请先到配置里添加渠道和模型";
+}
+
+// 系列行不是 SelectItem——点它只是换弹层里显示的内容，不能当成选中某个模型把弹层关掉，
+// 所以这里拦掉指针事件，不让 Radix 的选中逻辑接手。
+function FamilyRow({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+    return (
+        <button
+            type="button"
+            className="flex w-full cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-1.5 py-1.5 text-sm outline-hidden hover:bg-accent"
+            onPointerDown={(event) => event.stopPropagation()}
+            onPointerUp={(event) => event.stopPropagation()}
+            onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                onClick();
+            }}
+        >
+            {children}
+        </button>
+    );
 }
 
 function ModelLabel({ config, model }: { config: AiConfig; model: string }) {
