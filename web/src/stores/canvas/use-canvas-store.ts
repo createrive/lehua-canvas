@@ -37,6 +37,7 @@ const CANVAS_STORE_KEY = "infinite-canvas:canvas_store";
 type PersistedCanvasState = Pick<CanvasStore, "projects">;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let queuedPersistState: PersistedCanvasState | null = null;
+let queuedPersist: { name: string; value: StorageValue<CanvasStore> } | null = null;
 
 const canvasStorage: PersistStorage<CanvasStore> = {
     getItem: async (name) => {
@@ -50,6 +51,7 @@ const canvasStorage: PersistStorage<CanvasStore> = {
         const nextState = value.state as PersistedCanvasState;
         if (queuedPersistState && queuedPersistState.projects === nextState.projects) return;
         queuedPersistState = nextState;
+        queuedPersist = { name, value };
         if (saveTimer) clearTimeout(saveTimer);
         saveTimer = setTimeout(() => {
             saveTimer = null;
@@ -58,6 +60,17 @@ const canvasStorage: PersistStorage<CanvasStore> = {
     },
     removeItem: (name) => localForageStorage.removeItem(name),
 };
+
+/**
+ * 立刻把排队中的那次保存写下去，不等 400ms 节流。
+ * 只在"这一刻丢了就再也补不回来"的时候调：刚拿到上游任务 ID、以及页面即将卸载/隐藏。
+ */
+export function flushCanvasStore() {
+    if (!saveTimer || !queuedPersist) return;
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    void localForageStorage.setItem(queuedPersist.name, JSON.stringify(queuedPersist.value));
+}
 
 export const useCanvasStore = create<CanvasStore>()(
     persist(

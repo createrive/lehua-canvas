@@ -6,6 +6,7 @@ import { compressReferenceImage, dataUrlToFile, readImageMeta } from "@/lib/imag
 import { buildImageReferencePromptText } from "@/lib/image-reference-prompt";
 import { imageToDataUrl } from "@/services/image-storage";
 import { toHostedImageUrl } from "@/services/image-host";
+import { isTransientRequestError, pollUntilSettled, TASK_POLL_TIMEOUT_MS, type TaskPollState } from "@/services/api/task-polling";
 import type { ReferenceImage } from "@/types/image";
 
 export type AiTextMessage = {
@@ -88,7 +89,18 @@ type GeminiPayload = {
 };
 type GeminiStreamState = { buffer: string; text: string; toolCalls: ResponseToolCall[]; error?: string };
 type RequestOptions = { signal?: AbortSignal };
-type ImageTaskKind = "generations" | "edits";
+export type ImageTaskKind = "generations" | "edits";
+export type GeneratedImageItem = { id: string; dataUrl: string };
+
+/**
+ * 一个能活过页面刷新的上游任务。
+ *
+ * model 存的是编码后的 `channelId::model`，因为 resolveModelRequestConfig 要靠它才能找回渠道的
+ * baseUrl / apiKey——只存解码后的模型名，换个页面加载就不知道该去哪个中转站问了。
+ */
+export type ImageGenerationTask = { id: string; kind: ImageTaskKind; model: string };
+/** 创建请求的两种结果：同步渠道 / Gemini 直接给图，异步渠道给一个可存盘的任务句柄。 */
+export type ImageTaskCreation = { images: GeneratedImageItem[] } | { task: ImageGenerationTask };
 
 const QUALITY_BASE: Record<string, number> = {
     low: 1024,
@@ -751,15 +763,14 @@ function imageTaskPollIntervalMs(config: AiConfig) {
     return isMidjourneyImageModel(config) || isGptImage25Model(config) ? 5000 : 2000;
 }
 
-function imageTaskMaxAttempts(config: AiConfig) {
-    // 4K and the tier-less SKU render at the model's own (unbounded) resolution, so give them the
-    // long budget; the 1K/2K tiers and nano-banana finish well inside 4 minutes.
-    // Midjourney queues behind the shared pool and regularly takes several minutes, so it gets the
-    // same 12-minute wall clock — just spread over fewer attempts at its slower interval. gpt-image-2.5
-    // polls at that same 5s interval, so 144 attempts is the same 12 minutes for it too.
-    if (isMidjourneyImageModel(config) || isGptImage25Model(config)) return 144;
-    return isGptImage24kModel(config) || isRatioSizeImageModel(config) ? 360 : 120;
-}
+/**
+ * 所有图片模型统一等 12 分钟。
+ *
+ * 以前按模型分了 12 / 12 / 4 分钟三档，那个 4 分钟档（1K/2K 档、nano-banana）是唯一会误杀的：
+ * 上游只要慢一点就被判超时、句柄丢弃、钱白花。而这个上限本来也不再是"放弃"的意思——到期时
+ * 句柄会留下，重新打开页面还能接着取结果。
+ */
+const IMAGE_TASK_DEADLINE_MS = 12 * 60 * 1000;
 
 function normalizeModelRatioSize(size: string) {
     const value = size.trim().toLowerCase();
@@ -777,15 +788,20 @@ function normalizeModelRatioSize(size: string) {
     ).value;
 }
 
-async function parseImageOrPollTask(payload: ImageApiResponse, config: AiConfig, kind: ImageTaskKind, options?: RequestOptions) {
-    if (typeof payload.code === "number" && payload.code !== 0) throw new Error(payload.msg || "璇锋眰澶辫触");
+/**
+ * 创建请求的响应：要么当场就带了图，要么给一个任务句柄。
+ * 句柄在这里就交回调用方，好让它先存盘再开始轮询——轮询是在栈上跑的，刷新就没了。
+ */
+async function taskOrImages(payload: ImageApiResponse, config: AiConfig, kind: ImageTaskKind, selectedModel: string, options?: RequestOptions): Promise<ImageTaskCreation> {
+    if (typeof payload.code === "number" && payload.code !== 0) throw new Error(payload.msg || "请求失败");
     const images = imageItemsFromPayload(payload);
     if (images.length) {
-        const contentImage = shouldFetchTaskContentImage(config) && payload.id ? await fetchTaskContentImage(config, payload.id, options) : null;
-        return contentImage ? [contentImage] : images;
+        // 这里没有轮询循环可以重试，而图已经在手上了：/content 拿不到就退回 data[].url，别把整次创建拖垮。
+        const contentImage = shouldFetchTaskContentImage(config) && payload.id ? await fetchTaskContentImage(config, payload.id, options).catch(() => null) : null;
+        return { images: contentImage ? [contentImage] : images };
     }
-    if (!payload.id) throw new Error(payload.error?.message || payload.msg || "鎺ュ彛娌℃湁杩斿洖鍥剧墖");
-    return pollImageTask(config, kind, payload.id, options);
+    if (!payload.id) throw new Error(payload.error?.message || payload.msg || "接口没有返回图片");
+    return { task: { id: payload.id, kind, model: selectedModel } };
 }
 
 /**
@@ -798,67 +814,71 @@ async function parseImageOrPollTask(payload: ImageApiResponse, config: AiConfig,
 const IMAGE_TASK_FAILED_STATUSES = ["failed", "failure", "fail", "error", "cancelled", "canceled", "rejected", "moderated", "banned", "expired", "timeout", "timed_out"];
 const IMAGE_TASK_SUCCESS_STATUSES = ["completed", "succeeded", "success", "finished", "done"];
 
-async function pollImageTask(config: AiConfig, kind: ImageTaskKind, taskId: string, options?: RequestOptions) {
-    const url = aiApiUrl(config, `/images/${kind}/${taskId}`);
-    const maxAttempts = imageTaskMaxAttempts(config);
-    const pollIntervalMs = imageTaskPollIntervalMs(config);
-    let lastStatus = "";
-    let lastProgress = "";
-    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-        if (options?.signal?.aborted) throw new DOMException("Aborted", "AbortError");
-        const response = await axios.get<ImageApiResponse>(url, {
-            headers: { ...aiHeaders(config), "Cache-Control": "no-cache", Pragma: "no-cache" },
+/**
+ * 查一次任务状态。上游明确报出来的失败（含它自己的超时）在这里就变成 failed 并带上原文，由循环
+ * 当场终结——绝不能把它交给 isTransientRequestError 当网络抖动重试。真正的网络错误则原样抛出，
+ * 让循环去退避重试；其余（鉴权、参数错）转成可读文案后抛出，立刻失败。
+ */
+export async function pollImageTaskOnce(config: AiConfig, task: ImageGenerationTask, options?: RequestOptions): Promise<TaskPollState<GeneratedImageItem[]>> {
+    const requestConfig = resolveModelRequestConfig(config, task.model);
+    try {
+        const response = await axios.get<ImageApiResponse>(aiApiUrl(requestConfig, `/images/${task.kind}/${task.id}`), {
+            headers: { ...aiHeaders(requestConfig), "Cache-Control": "no-cache", Pragma: "no-cache" },
             params: { _t: Date.now() },
             signal: options?.signal,
+            timeout: TASK_POLL_TIMEOUT_MS,
         });
-        if (typeof response.data.code === "number" && response.data.code !== 0) throw new Error(response.data.msg || "任务查询失败");
+        if (typeof response.data.code === "number" && response.data.code !== 0) return { status: "failed", error: response.data.msg || "任务查询失败" };
         const images = imageItemsFromPayload(response.data);
         if (images.length) {
-            const contentImage = shouldFetchTaskContentImage(config) ? await fetchTaskContentImage(config, taskId, options) : null;
-            return contentImage ? [contentImage] : images;
+            const contentImage = shouldFetchTaskContentImage(requestConfig) ? await fetchTaskContentImage(requestConfig, task.id, options) : null;
+            return { status: "completed", result: contentImage ? [contentImage] : images };
         }
         const status = (response.data.status || "").toLowerCase();
-        lastStatus = response.data.status || lastStatus;
-        lastProgress = response.data.progress || lastProgress;
         const upstreamMessage = imagePayloadMessage(response.data);
         if (IMAGE_TASK_FAILED_STATUSES.includes(status) || upstreamMessage) {
-            throw new Error(response.data.error?.message || response.data.msg || upstreamMessage || `图片生成失败${status ? `（${response.data.status}）` : ""}`);
+            return { status: "failed", error: response.data.error?.message || response.data.msg || upstreamMessage || `图片生成失败${status ? `（${response.data.status}）` : ""}` };
         }
         if (IMAGE_TASK_SUCCESS_STATUSES.includes(status)) {
-            const contentImage = shouldFetchTaskContentImage(config) ? await fetchTaskContentImage(config, taskId, options) : null;
-            if (contentImage) return [contentImage];
-            if (isGptImage24kModel(config) || isMidjourneyImageModel(config)) throw new Error("图片任务已完成，但接口没有返回图片 URL");
+            const contentImage = shouldFetchTaskContentImage(requestConfig) ? await fetchTaskContentImage(requestConfig, task.id, options) : null;
+            if (contentImage) return { status: "completed", result: [contentImage] };
+            if (isGptImage24kModel(requestConfig) || isMidjourneyImageModel(requestConfig)) return { status: "failed", error: "图片任务已完成，但接口没有返回图片 URL" };
         }
-        await wait(pollIntervalMs, options?.signal);
+        // Name the last state the task reported. Without it a timeout is indistinguishable between "the
+        // queue really is that slow" and "we never recognised the state the task ended in".
+        return { status: "pending", detail: [response.data.status && `状态 ${response.data.status}`, response.data.progress && `进度 ${response.data.progress}`].filter(Boolean).join("，") || undefined };
+    } catch (error) {
+        if (isTransientRequestError(error)) throw error;
+        throw new Error(readAxiosError(error, "任务查询失败"));
     }
-    // Name the last state the task reported. Without it a timeout is indistinguishable between "the
-    // queue really is that slow" and "we never recognised the state the task ended in".
-    const lastState = [lastStatus && `状态 ${lastStatus}`, lastProgress && `进度 ${lastProgress}`].filter(Boolean).join("，");
-    throw new Error(`图片生成超时，请稍后重试${lastState ? `（最后${lastState}）` : "（接口始终没有返回任务状态）"}`);
+}
+
+/** 轮询到出结果。到期返回 deadline 而不是抛错：句柄还有效，调用方可以留着下次接着取。 */
+export function pollImageTask(config: AiConfig, task: ImageGenerationTask, options?: RequestOptions) {
+    const requestConfig = resolveModelRequestConfig(config, task.model);
+    return pollUntilSettled({
+        poll: () => pollImageTaskOnce(config, task, options),
+        intervalMs: imageTaskPollIntervalMs(requestConfig),
+        deadlineMs: IMAGE_TASK_DEADLINE_MS,
+        signal: options?.signal,
+    });
+}
+
+export function imageTaskTimeoutMessage(detail?: string) {
+    return `图片生成超时，请稍后重试${detail ? `（最后${detail}）` : "（接口始终没有返回任务状态）"}`;
 }
 
 async function fetchTaskContentImage(config: AiConfig, taskId: string, options?: RequestOptions) {
     try {
+        // 不加 timeout：这是可能好几 MB 的图片下载，慢网下会被误杀。
         const response = await axios.get<Blob>(aiApiUrl(config, `/images/${taskId}/content`), { headers: aiHeaders(config), responseType: "blob", signal: options?.signal });
         return { id: nanoid(), dataUrl: await blobToDataUrl(response.data) };
-    } catch {
+    } catch (error) {
+        // 网络抖动要往上抛给轮询重试。吞掉的话，一张已经生成完、已经付过钱的 4K / Midjourney 图
+        // 会因为下载时闪了一下就变成"任务已完成但没有返回图片 URL"的硬失败。
+        if (isTransientRequestError(error)) throw error;
         return null;
     }
-}
-
-function wait(ms: number, signal?: AbortSignal) {
-    return new Promise<void>((resolve, reject) => {
-        if (signal?.aborted) return reject(new DOMException("Aborted", "AbortError"));
-        const timer = window.setTimeout(resolve, ms);
-        signal?.addEventListener(
-            "abort",
-            () => {
-                window.clearTimeout(timer);
-                reject(new DOMException("Aborted", "AbortError"));
-            },
-            { once: true },
-        );
-    });
 }
 
 function blobToDataUrl(blob: Blob) {
@@ -1368,7 +1388,7 @@ function imageGenerationModelFields(requestConfig: AiConfig, requestSize: string
  * uploaded to R2 first (see hostedReferenceUrl) because gpt-image-2.5 no longer accepts data URIs.
  * Where no upload endpoint is configured they fall back to data URIs, which the relay still tolerates.
  */
-async function postImageTask(requestConfig: AiConfig, prompt: string, imageUrls: string[], n: number, options?: RequestOptions, midjourney?: MidjourneyRequest, mask?: string) {
+async function postImageTask(requestConfig: AiConfig, selectedModel: string, prompt: string, imageUrls: string[], n: number, options?: RequestOptions, midjourney?: MidjourneyRequest, mask?: string): Promise<ImageTaskCreation> {
     // The endpoint follows the payload — except for Midjourney, where it follows the reference role:
     // only "editor" is an edit, every other role stays on /generations even when it carries images[].
     const kind: ImageTaskKind = midjourney ? (midjourney.role === "editor" ? "edits" : "generations") : imageUrls.length ? "edits" : "generations";
@@ -1399,37 +1419,59 @@ async function postImageTask(requestConfig: AiConfig, prompt: string, imageUrls:
         },
         { headers: aiHeaders(requestConfig, "application/json"), signal: options?.signal },
     );
-    return useAsyncTask ? parseImageOrPollTask(response.data, requestConfig, kind, options) : parseImagePayload(response.data);
+    return useAsyncTask ? taskOrImages(response.data, requestConfig, kind, selectedModel, options) : { images: parseImagePayload(response.data) };
 }
 
-export async function requestGeneration(config: AiConfig, prompt: string, options?: RequestOptions) {
-    const requestConfig = resolveModelRequestConfig(config, config.model || config.imageModel);
+/**
+ * 创建请求失败时的兜底文案。
+ *
+ * "根本没收到响应"和"请求压根没送到"在 HTTP 层面长得一模一样，所以这一刻无法判断上游是不是已经
+ * 建好任务、已经在扣钱了。不能自动重发（会双倍扣费），但至少别再说"请求失败"让人以为没花钱。
+ */
+function readCreateError(error: unknown) {
+    if (axios.isAxiosError(error) && !axios.isCancel(error) && !error.response) return "请求已发出但未收到响应，上游可能仍在生成，请稍后确认";
+    return readAxiosError(error, "请求失败");
+}
+
+/** 点击的这一刻就是离线的，请求确定没离开本机，直接拦下比发出去再失败干净。 */
+function assertOnline() {
+    if (navigator.onLine === false) throw new Error("当前网络已断开，请恢复网络后再试");
+}
+
+export async function createGenerationTask(config: AiConfig, prompt: string, options?: RequestOptions): Promise<ImageTaskCreation> {
+    const selectedModel = config.model || config.imageModel;
+    const requestConfig = resolveModelRequestConfig(config, selectedModel);
     const n = Math.max(1, Math.min(15, Math.floor(Math.abs(Number(config.count)) || 1)));
+    assertOnline();
     if (requestConfig.apiFormat === "gemini") {
         try {
-            return await requestGeminiImages(requestConfig, prompt, [], n, options);
+            // Gemini 一次请求直接出图，没有任务 ID，所以刷新就没了——这条路径天生不可恢复。
+            return { images: await requestGeminiImages(requestConfig, prompt, [], n, options) };
         } catch (error) {
-            throw new Error(readAxiosError(error, "请求失败"));
+            throw new Error(readCreateError(error));
         }
     }
     try {
         const midjourney = isMidjourneyImageModel(requestConfig) ? buildMidjourneyRequest(requestConfig, withSystemPrompt(requestConfig, prompt), false) : undefined;
-        return await postImageTask(requestConfig, prompt, [], n, options, midjourney);
+        return await postImageTask(requestConfig, selectedModel, prompt, [], n, options, midjourney);
     } catch (error) {
-        throw new Error(readAxiosError(error, "请求失败"));
+        throw new Error(readCreateError(error));
     }
 }
 
-export async function requestEdit(config: AiConfig, prompt: string, references: ReferenceImage[], mask?: ReferenceImage, options?: RequestOptions) {
-    const requestConfig = resolveModelRequestConfig(config, config.model || config.imageModel);
+export async function createEditTask(config: AiConfig, prompt: string, references: ReferenceImage[], mask?: ReferenceImage, options?: RequestOptions): Promise<ImageTaskCreation> {
+    const selectedModel = config.model || config.imageModel;
+    const requestConfig = resolveModelRequestConfig(config, selectedModel);
     const n = Math.max(1, Math.min(15, Math.floor(Math.abs(Number(config.count)) || 1)));
     const requestPrompt = buildImageReferencePromptText(prompt, references);
+    assertOnline();
     if (requestConfig.apiFormat === "gemini") {
         if (mask) throw new Error("Gemini 调用格式暂不支持蒙版编辑");
         try {
-            return await requestGeminiImages(requestConfig, requestPrompt, references, n, options);
+            // 同上：Gemini 没有任务 ID，刷新不可恢复。
+            return { images: await requestGeminiImages(requestConfig, requestPrompt, references, n, options) };
         } catch (error) {
-            throw new Error(readAxiosError(error, "请求失败"));
+            throw new Error(readCreateError(error));
         }
     }
     if (isMidjourneyImageModel(requestConfig)) {
@@ -1451,7 +1493,7 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
             const maskPair = mask && source ? await hostedMaskEditPair(source, mask) : undefined;
             const imageUrls = maskPair ? [maskPair.image] : await Promise.all(references.map(hostedReferenceUrl));
             const midjourney = buildMidjourneyRequest(requestConfig, withSystemPrompt(requestConfig, requestPrompt), imageUrls.length > 0, maskPair?.mask);
-            return await postImageTask(requestConfig, requestPrompt, imageUrls, n, options, midjourney, midjourney.mask);
+            return await postImageTask(requestConfig, selectedModel, requestPrompt, imageUrls, n, options, midjourney, midjourney.mask);
         }
         // Every unified-contract family takes its masked edit as JSON on /images/edits, with the source
         // and the mask as HTTPS URLs — `mask` is a documented JSON field and now requires a link too,
@@ -1463,13 +1505,13 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
             // ratio and the panel's selection is ignored. (The tier-less gpt-image-2.5 sends no size
             // at all for a masked edit — asyncRequestSize drops it regardless of what is set here.)
             const maskConfig = { ...requestConfig, size: (await sourceImageRatio(references[0])) || requestConfig.size };
-            return await postImageTask(maskConfig, requestPrompt, [maskPair.image], n, options, undefined, maskPair.mask);
+            return await postImageTask(maskConfig, selectedModel, requestPrompt, [maskPair.image], n, options, undefined, maskPair.mask);
         }
         // Firefly (gpt-image-2 tier-less and 1K/2K/4K, nano-banana) reference edits without a mask →
         // unified JSON /images/edits with images[]. The multipart form below is left to the channels
         // that are not on the unified contract (OpenAI's own /images/edits).
         if (usesUnifiedImageJson(requestConfig)) {
-            return await postImageTask(requestConfig, requestPrompt, await Promise.all(references.map(hostedReferenceUrl)), n, options);
+            return await postImageTask(requestConfig, selectedModel, requestPrompt, await Promise.all(references.map(hostedReferenceUrl)), n, options);
         }
         const quality = resolveImageQualityForRequest(requestConfig, normalizeQuality(config.quality));
         const useAsyncTask = shouldUseAsyncImageTask(requestConfig);
@@ -1485,11 +1527,31 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
             headers: aiHeaders(requestConfig),
             signal: options?.signal,
         });
-        const images = useAsyncTask ? await parseImageOrPollTask(response.data, requestConfig, "edits", options) : parseImagePayload(response.data);
-        return images;
+        // 这条 multipart 分支也会产出异步任务（cangyuansuanli 渠道跑非 Firefly / 非 Midjourney 模型），
+        // 同样要把句柄交出去，否则那个渠道会悄悄地仍然不可恢复。
+        return useAsyncTask ? await taskOrImages(response.data, requestConfig, "edits", selectedModel, options) : { images: parseImagePayload(response.data) };
     } catch (error) {
-        throw new Error(readAxiosError(error, "请求失败"));
+        throw new Error(readCreateError(error));
     }
+}
+
+/**
+ * 旧的"一路等到出图"接口，内部就是 创建 + 轮询。画布和生图工作台要自己拿句柄存盘，所以走
+ * createGenerationTask / createEditTask + pollImageTask；其余调用方继续用这两个薄壳即可。
+ */
+async function settleImageTask(config: AiConfig, created: ImageTaskCreation, options?: RequestOptions) {
+    if ("images" in created) return created.images;
+    const outcome = await pollImageTask(config, created.task, options);
+    if (outcome.status === "deadline") throw new Error(imageTaskTimeoutMessage(outcome.detail));
+    return outcome.result;
+}
+
+export async function requestGeneration(config: AiConfig, prompt: string, options?: RequestOptions) {
+    return settleImageTask(config, await createGenerationTask(config, prompt, options), options);
+}
+
+export async function requestEdit(config: AiConfig, prompt: string, references: ReferenceImage[], mask?: ReferenceImage, options?: RequestOptions) {
+    return settleImageTask(config, await createEditTask(config, prompt, references, mask, options), options);
 }
 
 export async function requestImageQuestion(config: AiConfig, messages: AiTextMessage[], onDelta: (text: string) => void, options?: RequestOptions) {

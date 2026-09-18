@@ -1,3 +1,5 @@
+import type { ImageGenerationTask } from "@/services/api/image";
+
 export type Position = {
     x: number;
     y: number;
@@ -20,6 +22,12 @@ export enum CanvasNodeType {
 export type CanvasNodeStatus = "idle" | "success" | "loading" | "error";
 export type CanvasGenerationMode = "text" | "image" | "video" | "audio";
 export type CanvasImageGenerationType = "generation" | "edit";
+
+/**
+ * 一个能活过页面刷新的上游任务。
+ * imageIndex 是 Midjourney 的情况：四个节点共用一次提交，各取返回图里的其中一张。
+ */
+export type CanvasPendingTask = ImageGenerationTask & { createdAt: number; imageIndex?: number };
 
 export type CanvasNodeMetadata = {
     content?: string;
@@ -59,6 +67,7 @@ export type CanvasNodeMetadata = {
     mimeType?: string;
     bytes?: number;
     durationMs?: number;
+    pendingTask?: CanvasPendingTask;
 };
 
 export type CanvasNodeData = {

@@ -4,7 +4,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { BookOpen, Bot, Home, ImageIcon, Images, List, Menu, Music2, Plus, Redo2, Settings2, Trash2, Undo2, Upload, Video, X } from "lucide-react";
 import { saveAs } from "file-saver";
 
-import { imageRequestBatches, imageResultSlotCount, requestEdit, requestGeneration, requestImageQuestion, supportsImageBackground } from "@/services/api/image";
+import { createEditTask, createGenerationTask, imageRequestBatches, imageResultSlotCount, pollImageTask, requestEdit, requestGeneration, requestImageQuestion, supportsImageBackground, type ImageGenerationTask } from "@/services/api/image";
 import { requestAudioGeneration, storeGeneratedAudio } from "@/services/api/audio";
 import { requestVideoGeneration, storeGeneratedVideo } from "@/services/api/video";
 import { DOCS_URL } from "@/constant/env";
@@ -42,7 +42,8 @@ import { AssetPickerModal, type InsertAssetPayload } from "@/components/canvas/a
 import { CanvasZoomControls } from "@/components/canvas/canvas-zoom-controls";
 import { CanvasLocalAgentPanel } from "@/components/canvas/canvas-local-agent-panel";
 import { useCanvasAgentStore } from "@/stores/canvas/use-canvas-agent-store";
-import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
+import { flushCanvasStore, useCanvasStore } from "@/stores/canvas/use-canvas-store";
+import { useUnloadGuard } from "@/hooks/use-unload-guard";
 import { applyCanvasAgentOps, type CanvasAgentOp, type CanvasAgentSnapshot } from "@/lib/canvas/canvas-agent-ops";
 import { buildCanvasResourceReferences, buildNodeMentionReferences } from "@/lib/canvas/canvas-resource-references";
 import type { CanvasAgentMode } from "@/components/canvas/canvas-agent-chat-ui";
@@ -301,6 +302,7 @@ function InfiniteCanvasPage() {
 
     const config = useConfigStore((state) => state.config);
     const effectiveConfig = useEffectiveConfig();
+    const configHydrated = useConfigStore((state) => state.hydrated);
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
     const addAsset = useAssetStore((state) => state.addAsset);
@@ -330,6 +332,7 @@ function InfiniteCanvasPage() {
     const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
     const [nodeCreatePosition, setNodeCreatePosition] = useState<Position | null>(null);
     const [runningNodeId, setRunningNodeId] = useState<string | null>(null);
+    const [pendingTaskSaves, setPendingTaskSaves] = useState(0);
     const [isMiniMapOpen, setIsMiniMapOpen] = useState(false);
     const [backgroundMode, setBackgroundMode] = useState<CanvasBackgroundMode>("lines");
     const [showImageInfo, setShowImageInfo] = useState(false);
@@ -368,6 +371,7 @@ function InfiniteCanvasPage() {
     const selectedNodeIdsRef = useRef(selectedNodeIds);
     const viewportRef = useRef(viewport);
     const generateNodeRef = useRef<((nodeId: string, mode: CanvasNodeGenerationMode, prompt: string) => Promise<void>) | null>(null);
+    const resumePendingRef = useRef<((nodes: CanvasNodeData[]) => void) | null>(null);
     const connectingParamsRef = useRef(connectingParams);
     const connectionTargetNodeIdRef = useRef(connectionTargetNodeId);
     const selectionBoxRef = useRef(selectionBox);
@@ -406,6 +410,66 @@ function InfiniteCanvasPage() {
         if (request?.controller === controller) generationRequestsRef.current.delete(targetNodeId);
     }, []);
 
+    /**
+     * 把上游任务句柄写进目标节点。批次里每个节点记下自己该取第几张图——Midjourney 一次提交出四张，
+     * 四个节点共用同一个任务。写完 bump 一次计数，让下面的 effect 立刻落盘，不等 400ms 节流。
+     */
+    const savePendingImageTask = useCallback((targetIds: string[], task: ImageGenerationTask) => {
+        const createdAt = Date.now();
+        setNodes((prev) =>
+            prev.map((node) => {
+                const imageIndex = targetIds.indexOf(node.id);
+                return imageIndex < 0 ? node : { ...node, metadata: { ...node.metadata, pendingTask: { ...task, createdAt, imageIndex } } };
+            }),
+        );
+        setPendingTaskSaves((value) => value + 1);
+    }, []);
+
+    // 只翻还在转的节点：一个批次里另一路请求可能已经把根节点填成功了，别把它标回错误。
+    const markImageTargetsFailed = useCallback((targetIds: string[], errorDetails: string, keepTask = false) => {
+        setNodes((prev) =>
+            prev.map((node) =>
+                targetIds.includes(node.id) && node.metadata?.status === NODE_STATUS_LOADING
+                    ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_ERROR, errorDetails, ...(keepTask ? {} : { pendingTask: undefined }) } }
+                    : node,
+            ),
+        );
+    }, []);
+
+    /**
+     * 把一张出好的图落到目标节点上（批次的话顺带填一次根节点）。
+     * 首次生成和刷新后的恢复共用这一份，两边写出来的节点必须长得一模一样。
+     */
+    const applyGeneratedImage = useCallback(
+        async (targetId: string, rootId: string | undefined, image: { dataUrl: string } | undefined, controller: AbortController) => {
+            try {
+                if (!image) throw new Error("接口没有返回图片");
+                const uploaded = await storeGeneratedImage(image.dataUrl);
+                const imageConfig = NODE_DEFAULT_SIZE[CanvasNodeType.Image];
+                const imageSize = fitNodeSize(uploaded.width, uploaded.height, imageConfig.width, imageConfig.height);
+                setNodes((prev) => {
+                    const root = prev.find((node) => node.id === rootId);
+                    return prev.map((node) => {
+                        if (node.id !== targetId && node.id !== rootId) return node;
+                        const center = { x: node.position.x + node.width / 2, y: node.position.y + node.height / 2 };
+                        const placed = { position: { x: center.x - imageSize.width / 2, y: center.y - imageSize.height / 2 }, width: imageSize.width, height: imageSize.height };
+                        if (node.id === rootId && (targetId === rootId || !root?.metadata?.primaryImageId)) return { ...node, ...placed, metadata: { ...node.metadata, ...imageMetadata(uploaded), primaryImageId: targetId } };
+                        if (node.id === targetId) return { ...node, ...placed, metadata: { ...node.metadata, ...imageMetadata(uploaded) } };
+                        return node;
+                    });
+                });
+                return "success" as const;
+            } catch (error) {
+                if (isGenerationCanceled(error)) return "canceled" as const;
+                markImageTargetsFailed([targetId], error instanceof Error ? error.message : "生成失败");
+                return "failed" as const;
+            } finally {
+                finishGenerationRequest(targetId, controller);
+            }
+        },
+        [finishGenerationRequest, markImageTargetsFailed],
+    );
+
     const stopGenerationByRunningId = useCallback((runningId: string) => {
         const affectedNodeIds = new Set<string>();
         generationRequestsRef.current.forEach((request) => {
@@ -417,7 +481,7 @@ function InfiniteCanvasPage() {
         });
         setRunningNodeId((current) => (current === runningId ? null : current));
         if (!affectedNodeIds.size) return;
-        setNodes((prev) => prev.map((node) => (affectedNodeIds.has(node.id) && node.metadata?.status === NODE_STATUS_LOADING ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_IDLE, errorDetails: undefined } } : node)));
+        setNodes((prev) => prev.map((node) => (affectedNodeIds.has(node.id) && node.metadata?.status === NODE_STATUS_LOADING ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_IDLE, errorDetails: undefined, pendingTask: undefined } } : node)));
     }, []);
 
     const confirmStopGeneration = useCallback(
@@ -434,6 +498,75 @@ function InfiniteCanvasPage() {
         [modal, stopGenerationByRunningId],
     );
 
+    /**
+     * 刷新 / 重新打开画布后，把还留着句柄的生成接回来。
+     *
+     * 按任务 ID 分组：Midjourney 一次提交出四张图、四个节点共用一个任务，分组后只会起一路轮询。
+     * 防重入直接复用 generationRequestsRef，不另开一个 ref。
+     */
+    const resumeImageTaskGroup = useCallback(
+        async (members: CanvasNodeData[]) => {
+            const task = members[0]?.metadata?.pendingTask;
+            if (!task || members.some((node) => generationRequestsRef.current.has(node.id))) return;
+            const batchRootId = members[0].metadata?.batchRootId;
+            // 一组就是一次提交，失败是整组的事——批次根节点也得跟着停下来，否则它会一直空转。
+            const memberIds = batchRootId ? [...members.map((node) => node.id), batchRootId] : members.map((node) => node.id);
+            const runningId = batchRootId || members[0].id;
+            // 渠道可能在两次打开之间被删掉或改了，这时 resolveModelRequestConfig 会悄悄回退到默认渠道，
+            // 把请求打到 api.openai.com 上去空转。宁可直说，也不要对着错的地址轮询十分钟。
+            if (!isAiConfigReady(effectiveConfig, task.model)) {
+                markImageTargetsFailed(memberIds, "生成所用的渠道配置已变更，无法继续获取这次的结果。");
+                return;
+            }
+            const controller = new AbortController();
+            // 注册进来才能被删除节点、切换画布时正确中止。
+            members.forEach((node) => startGenerationRequest(node.id, runningId, runningId, controller));
+            try {
+                const outcome = await pollImageTask(effectiveConfig, task, { signal: controller.signal });
+                if (outcome.status === "deadline") {
+                    markImageTargetsFailed(memberIds, IMAGE_TASK_SLOW_HINT, true);
+                    return;
+                }
+                await Promise.all(members.map((node) => applyGeneratedImage(node.id, node.metadata?.batchRootId, outcome.result[node.metadata?.pendingTask?.imageIndex ?? 0], controller)));
+            } catch (error) {
+                if (isGenerationCanceled(error)) return;
+                markImageTargetsFailed(memberIds, error instanceof Error ? error.message : "生成失败");
+            } finally {
+                members.forEach((node) => finishGenerationRequest(node.id, controller));
+            }
+        },
+        [applyGeneratedImage, effectiveConfig, finishGenerationRequest, isAiConfigReady, markImageTargetsFailed, startGenerationRequest],
+    );
+
+    const resumePendingGenerations = useCallback(
+        (nodes: CanvasNodeData[]) => {
+            const groups = new Map<string, CanvasNodeData[]>();
+            nodes.forEach((node) => {
+                const task = node.metadata?.status === NODE_STATUS_LOADING ? node.metadata.pendingTask : undefined;
+                if (task) groups.set(task.id, [...(groups.get(task.id) || []), node]);
+            });
+            groups.forEach((members) => void resumeImageTaskGroup(members));
+        },
+        [resumeImageTaskGroup],
+    );
+    // 走 ref：直接进加载 effect 的依赖，会让它跟着 effectiveConfig 的每次变化重新加载整张画布。
+    useEffect(() => {
+        resumePendingRef.current = resumePendingGenerations;
+    }, [resumePendingGenerations]);
+
+    /**
+     * 恢复必须等配置从 IndexedDB 读出来。
+     *
+     * 配置是异步加载的，读完之前 effectiveConfig 还是默认值（api.openai.com + 空 Key），这时候去
+     * 恢复，任务就会被拿到 OpenAI 去查，只能收到 CORS 失败——而那在 JS 里和断网长得一模一样，于是
+     * 一路退避重试，既看不到结果也看不到错误。
+     * 画布本身照常先加载，只是接回生成这一步往后挪几毫秒。
+     */
+    useEffect(() => {
+        if (!projectLoaded || !configHydrated) return;
+        resumePendingRef.current?.(nodesRef.current);
+    }, [configHydrated, projectLoaded]);
+
     useEffect(() => {
         if (!hydrated) return;
         setProjectLoaded(false);
@@ -442,9 +575,13 @@ function InfiniteCanvasPage() {
             navigate("/canvas", { replace: true });
             return;
         }
+        // 切画布时中止上一张画布的轮询，但不动它的节点状态——那些节点要保持 loading 且句柄完好，
+        // 回头切回去才能接着取。走 stopGenerationByRunningId 会把它们重置成 idle，句柄就白留了。
+        generationRequestsRef.current.forEach((request) => request.controller.abort());
+        generationRequestsRef.current.clear();
 
         const restore = async () => {
-            const restoredNodes = await hydrateCanvasImages(resetInterruptedGeneration(project.nodes));
+            const restoredNodes = await hydrateCanvasImages(resumableNodes(project.nodes));
             const restoredSessions = await hydrateAssistantImages(project.chatSessions || []);
             setNodes(restoredNodes);
             setConnections(project.connections);
@@ -518,6 +655,11 @@ function InfiniteCanvasPage() {
     useEffect(
         () => () => {
             if (agentCloseTimerRef.current) clearTimeout(agentCloseTimerRef.current);
+            // 离开画布页时把在跑的轮询停掉。不停的话，这些请求会脱离组件继续跑满 12 分钟，
+            // 往一个已经卸载的组件里写结果；而再回到画布时 ref 是全新的，又会另起一路，
+            // 同一个任务就被两路甚至多路同时轮询。节点的 loading 和句柄都还在，回来会正常接上。
+            generationRequestsRef.current.forEach((request) => request.controller.abort());
+            generationRequestsRef.current.clear();
         },
         [],
     );
@@ -526,6 +668,15 @@ function InfiniteCanvasPage() {
         if (!projectLoaded || historyPausedRef.current) return;
         updateProject(projectId, { nodes, connections, chatSessions, activeChatId, backgroundMode, showImageInfo });
     }, [activeChatId, backgroundMode, chatSessions, connections, nodes, projectId, projectLoaded, showImageInfo, updateProject]);
+
+    // 生成中别让用户一不小心刷掉：同步渠道、Gemini、文本、语音这些路径拿不到任务句柄，刷新就是白花钱。
+    useUnloadGuard(useCallback(() => generationRequestsRef.current.size > 0, []), flushCanvasStore);
+
+    // 必须排在上面那个保存 effect 后面：它先把新节点交给 store，这里才有东西可以冲刷。
+    // 任务句柄要是卡在 400ms 节流里没写下去，这段时间内刷新就等于白花钱。
+    useEffect(() => {
+        if (pendingTaskSaves) flushCanvasStore();
+    }, [pendingTaskSaves]);
 
     useEffect(() => {
         if (!dialogNodeId) setNodeImageSettingsOpen(false);
@@ -860,6 +1011,12 @@ function InfiniteCanvasPage() {
             const allIds = new Set(ids);
             nodesRef.current.forEach((node) => {
                 if (ids.has(node.id)) node.metadata?.batchChildIds?.forEach((childId) => allIds.add(childId));
+            });
+            // 节点没了，它的轮询也得停：否则会继续跑满 12 分钟往一个已经不存在的节点里写。
+            allIds.forEach((id) => {
+                const request = generationRequestsRef.current.get(id);
+                request?.controller.abort();
+                generationRequestsRef.current.delete(id);
             });
             setNodes((prev) => {
                 const next = prev.filter((node) => !allIds.has(node.id));
@@ -2179,46 +2336,12 @@ function InfiniteCanvasPage() {
                     let hasSuccess = false;
                     let hasFailure = false;
                     const runImageTarget = async (targetId: string, image: { dataUrl: string } | undefined) => {
-                        try {
-                            if (!image) throw new Error("接口没有返回图片");
-                            const uploaded = await storeGeneratedImage(image.dataUrl);
-                            const imageSize = fitNodeSize(uploaded.width, uploaded.height, imageConfig.width, imageConfig.height);
-                            setNodes((prev) => {
-                                const root = prev.find((node) => node.id === rootId);
-                                return prev.map((node) => {
-                                    if (node.id !== targetId && node.id !== rootId) return node;
-                                    const center = { x: node.position.x + node.width / 2, y: node.position.y + node.height / 2 };
-                                    if (node.id === rootId && (targetId === rootId || !root?.metadata?.primaryImageId))
-                                        return {
-                                            ...node,
-                                            position: { x: center.x - imageSize.width / 2, y: center.y - imageSize.height / 2 },
-                                            width: imageSize.width,
-                                            height: imageSize.height,
-                                            metadata: { ...node.metadata, ...imageMetadata(uploaded), primaryImageId: targetId },
-                                        };
-                                    if (node.id === targetId)
-                                        return {
-                                            ...node,
-                                            position: { x: center.x - imageSize.width / 2, y: center.y - imageSize.height / 2 },
-                                            width: imageSize.width,
-                                            height: imageSize.height,
-                                            metadata: { ...node.metadata, ...imageMetadata(uploaded) },
-                                        };
-                                    return node;
-                                });
-                            });
-                            hasSuccess = true;
-                            if (isConfigNode) setNodes((prev) => prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS, errorDetails: undefined } } : node)));
-                            return true;
-                        } catch (error) {
-                            if (isGenerationCanceled(error)) return false;
-                            const errorDetails = error instanceof Error ? error.message : "生成失败";
-                            hasFailure = true;
-                            setNodes((prev) => prev.map((node) => (node.id === targetId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_ERROR, errorDetails } } : node)));
-                        } finally {
-                            finishGenerationRequest(targetId, controller);
-                        }
-                        return false;
+                        const outcome = await applyGeneratedImage(targetId, rootId, image, controller);
+                        if (outcome === "failed") hasFailure = true;
+                        if (outcome !== "success") return false;
+                        hasSuccess = true;
+                        if (isConfigNode) setNodes((prev) => prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS, errorDetails: undefined } } : node)));
+                        return true;
                     };
                     /**
                      * One request per group of target nodes. Every model but Midjourney gets a
@@ -2229,16 +2352,32 @@ function InfiniteCanvasPage() {
                     const runImageBatch = async (batch: string[]) => {
                         let images: Array<{ dataUrl: string }>;
                         try {
-                            images = referenceImages.length
-                                ? await requestEdit({ ...generationConfig, count: "1" }, effectivePrompt, referenceImages, undefined, { signal: controller.signal })
-                                : await requestGeneration({ ...generationConfig, count: "1" }, effectivePrompt, { signal: controller.signal });
+                            const batchConfig = { ...generationConfig, count: "1" };
+                            const created = referenceImages.length
+                                ? await createEditTask(batchConfig, effectivePrompt, referenceImages, undefined, { signal: controller.signal })
+                                : await createGenerationTask(batchConfig, effectivePrompt, { signal: controller.signal });
+                            if ("images" in created) {
+                                images = created.images;
+                            } else {
+                                // 先把句柄写进节点并立刻落盘，再开始轮询：轮询只活在栈上，只有这一步做完，
+                                // 刷新之后才追得回这次已经付过钱的生成。
+                                savePendingImageTask(batch, created.task);
+                                const outcome = await pollImageTask(generationConfig, created.task, { signal: controller.signal });
+                                if (outcome.status === "deadline") {
+                                    // 上游没报错，只是比我们愿意等的时间慢：句柄留着，重开画布会接着取。
+                                    markImageTargetsFailed(batch, IMAGE_TASK_SLOW_HINT, true);
+                                    hasFailure = true;
+                                    batch.forEach((targetId) => finishGenerationRequest(targetId, controller));
+                                    return;
+                                }
+                                images = outcome.result;
+                            }
                         } catch (error) {
                             // The whole group shares one request, so a request-level failure marks every
                             // node in it — matching what a per-node request would have done.
                             if (!isGenerationCanceled(error)) {
-                                const errorDetails = error instanceof Error ? error.message : "生成失败";
                                 hasFailure = true;
-                                setNodes((prev) => prev.map((node) => (batch.includes(node.id) ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_ERROR, errorDetails } } : node)));
+                                markImageTargetsFailed(batch, error instanceof Error ? error.message : "生成失败");
                             }
                             batch.forEach((targetId) => finishGenerationRequest(targetId, controller));
                             return;
@@ -3249,8 +3388,9 @@ function audioExtension(mimeType?: string) {
     return "mp3";
 }
 
+// pendingTask 在这里清掉，一处覆盖所有出图成功的写入路径。
 function imageMetadata(image: UploadedImage): CanvasNodeMetadata {
-    return { content: image.url, storageKey: image.storageKey, status: "success", naturalWidth: image.width, naturalHeight: image.height, bytes: image.bytes, mimeType: image.mimeType };
+    return { content: image.url, storageKey: image.storageKey, status: "success", naturalWidth: image.width, naturalHeight: image.height, bytes: image.bytes, mimeType: image.mimeType, pendingTask: undefined };
 }
 
 function videoMetadata(video: UploadedFile): CanvasNodeMetadata {
@@ -3405,8 +3545,35 @@ function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | undefine
     };
 }
 
-function resetInterruptedGeneration(nodes: CanvasNodeData[]) {
-    return nodes.map((node) => (node.metadata?.status === "loading" ? { ...node, metadata: { ...node.metadata, status: "error" as const, errorDetails: "页面刷新后生成已中断，请重新生成。" } } : node));
+const RESUME_TTL_MS = 24 * 60 * 60 * 1000;
+const IMAGE_TASK_SLOW_HINT = "图片生成超时，上游可能仍在生成；重新打开画布会自动继续获取结果。";
+
+/**
+ * 生成中的节点只有留下了上游任务句柄才能活过一次刷新，其余一律作废。
+ *
+ * 上一轮因为等太久标了错、但句柄还在的节点也要捡回来接着查——那种"错"只是说我们等够了，
+ * 不是上游失败了。同步渠道、Gemini、文本流式、语音拿不到句柄，仍然落到原来的中断提示。
+ */
+function resumableNodes(nodes: CanvasNodeData[]) {
+    const fresh = (node: CanvasNodeData) => Boolean(node.metadata?.pendingTask && Date.now() - node.metadata.pendingTask.createdAt < RESUME_TTL_MS);
+    // 批次根节点自己不带句柄，只要还有一个子节点能恢复，它就得跟着继续转。
+    const resumableRootIds = new Set(nodes.filter(fresh).map((node) => node.metadata?.batchRootId));
+    return nodes.map((node) => {
+        const loading = node.metadata?.status === "loading";
+        if (!loading && !(node.metadata?.status === "error" && fresh(node))) return node;
+        if (fresh(node) || resumableRootIds.has(node.id)) return { ...node, metadata: { ...node.metadata, status: "loading" as const, errorDetails: undefined } };
+        if (!loading) return node;
+        const expired = Boolean(node.metadata?.pendingTask);
+        return {
+            ...node,
+            metadata: {
+                ...node.metadata,
+                status: "error" as const,
+                pendingTask: undefined,
+                errorDetails: expired ? "生成任务已超过 24 小时，无法再获取结果，请重新生成。" : "页面刷新后生成已中断，请重新生成。",
+            },
+        };
+    });
 }
 
 function isGenerationCanceled(error: unknown) {

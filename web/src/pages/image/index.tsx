@@ -16,7 +16,8 @@ import { modelOptionLabel, useConfigStore, useEffectiveConfig, type AiConfig } f
 import { useThemeStore } from "@/stores/use-theme-store";
 import { nanoid } from "nanoid";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
-import { imageRequestBatches, imageResultSlotCount, requestEdit, requestGeneration, supportsImageBackground } from "@/services/api/image";
+import { createEditTask, createGenerationTask, imageRequestBatches, imageResultSlotCount, imageTaskTimeoutMessage, pollImageTask, supportsImageBackground, type GeneratedImageItem, type ImageGenerationTask } from "@/services/api/image";
+import { useUnloadGuard } from "@/hooks/use-unload-guard";
 import { deleteStoredImages, fetchImageBlob, getImageBlob, resolveImageUrl, storeGeneratedImage, uploadImage } from "@/services/image-storage";
 import { useAssetStore } from "@/stores/use-asset-store";
 import type { ReferenceImage } from "@/types/image";
@@ -41,6 +42,9 @@ type GenerationResult = {
     error?: string;
 };
 
+/** 一次提交对应一组结果位：Midjourney 一次出四张，四个位置共用一个任务。 */
+type GenerationLogTask = { task: ImageGenerationTask; slotIndexes: number[] };
+
 type GenerationLog = {
     id: string;
     createdAt: number;
@@ -56,7 +60,9 @@ type GenerationLog = {
     imageCount: number;
     size: string;
     quality: string;
-    status: "成功" | "失败";
+    status: "生成中" | "成功" | "失败";
+    /** 还没取回结果的上游任务。存下来，刷新后才追得回这次已经付过钱的生成。 */
+    tasks?: GenerationLogTask[];
     images: GeneratedImage[];
     thumbnails: string[];
 };
@@ -72,8 +78,12 @@ const logStore = localforage.createInstance({ name: "infinite-canvas", storeName
 export default function ImagePage() {
     const { message } = App.useApp();
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const activeLogIdsRef = useRef<Set<string>>(new Set());
+    const pollControllersRef = useRef<Set<AbortController>>(new Set());
+    const resumedRef = useRef(false);
     const config = useConfigStore((state) => state.config);
     const effectiveConfig = useEffectiveConfig();
+    const configHydrated = useConfigStore((state) => state.hydrated);
     const updateConfig = useConfigStore((state) => state.updateConfig);
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
@@ -108,6 +118,30 @@ export default function ImagePage() {
     useEffect(() => {
         void refreshLogs();
     }, []);
+
+    // 离开本页时把在跑的轮询停掉。不停的话，这些请求会脱离组件继续跑，而再回到本页时
+    // activeLogIdsRef 是全新的，同一条记录又会另起一路——两路都跑完，同一张图会被存两份。
+    useEffect(
+        () => () => {
+            pollControllersRef.current.forEach((controller) => controller.abort());
+            pollControllersRef.current.clear();
+        },
+        [],
+    );
+
+    /**
+     * 恢复只做一次，而且必须等配置从 IndexedDB 读出来——读完之前 effectiveConfig 还是默认值
+     * （api.openai.com + 空 Key），这时候恢复只会把任务拿到 OpenAI 去查，收一串 CORS 失败。
+     * 也别挂进 refreshLogs：那样刚存下的"生成中"记录会立刻又被当成待恢复任务捡起来，结果位被重置一遍。
+     */
+    useEffect(() => {
+        if (!configHydrated || resumedRef.current) return;
+        resumedRef.current = true;
+        void refreshLogs().then(resumePendingLogs);
+    }, [configHydrated]);
+
+    // 生成中别让用户一不小心刷掉：同步渠道和 Gemini 拿不到任务句柄，刷新就是白花钱。
+    useUnloadGuard(() => running);
 
     const addReferences = async (files?: FileList | File[] | null) => {
         const selectedFiles = Array.from(files || []);
@@ -173,32 +207,157 @@ export default function ImagePage() {
         const batchStartedAt = performance.now();
         setStartedAt(batchStartedAt);
 
-        const result = await Promise.allSettled(imageRequestBatches(resultSlotCount, model).map((indexes) => runGenerationBatch(indexes, snapshot)));
-        const successImages = result.filter((item): item is PromiseFulfilledResult<GeneratedImage[]> => item.status === "fulfilled").flatMap((item) => item.value);
-        const successCount = successImages.length;
-        const failCount = resultSlotCount - successCount;
-        const failed = result.find((item): item is PromiseRejectedResult => item.status === "rejected");
+        const batches = imageRequestBatches(resultSlotCount, model);
+        const created = await Promise.allSettled(
+            batches.map(() => (snapshot.references.length ? createEditTask(snapshot.config, snapshot.text, snapshot.references) : createGenerationTask(snapshot.config, snapshot.text))),
+        );
 
+        const tasks: GenerationLogTask[] = [];
+        const readyImages: GeneratedImage[] = [];
+        let firstError = "";
+        for (const [index, outcome] of created.entries()) {
+            const slotIndexes = batches[index];
+            if (outcome.status === "rejected") {
+                const errorText = outcome.reason instanceof Error ? outcome.reason.message : "生成失败";
+                firstError ||= errorText;
+                failSlots(slotIndexes, errorText);
+                continue;
+            }
+            // 同步渠道和 Gemini 当场就把图给了，没有任务 ID——这类请求天生不可恢复。
+            if ("task" in outcome.value) tasks.push({ task: outcome.value.task, slotIndexes });
+            else readyImages.push(...(await fillSlots(outcome.value.images, slotIndexes, snapshot, performance.now() - batchStartedAt)));
+        }
+
+        const log = buildLog({
+            prompt: text,
+            model,
+            config: { ...snapshot.config, count: String(generationCount) },
+            references: snapshot.references,
+            durationMs: performance.now() - batchStartedAt,
+            successCount: readyImages.length,
+            failCount: resultSlotCount - readyImages.length - tasks.reduce((total, entry) => total + entry.slotIndexes.length, 0),
+            // The "N 张" tag counts images, while config.count stays the panel's own unit —
+            // for Midjourney a count of submissions — so it can be restored on replay as-is.
+            requestedImageCount: resultSlotCount,
+            status: tasks.length ? "生成中" : readyImages.length ? "成功" : "失败",
+            images: readyImages,
+            tasks,
+        });
+        // 先存再轮询：这一刻之后，就算刷新或断网，结果也追得回来。存不下也要继续轮询，但得说一声，
+        // 因为这时候刷新就真的丢了。
+        await saveLog(log).catch(() => message.error("生成记录保存失败，此时刷新页面可能拿不回结果"));
+        if (!tasks.length) {
+            readyImages.length ? message.success("图片已生成") : message.error(firstError || "生成失败");
+            setRunning(false);
+            return;
+        }
+        void settleGenerationLog(log, snapshot.config);
+    };
+
+    const failSlots = (slotIndexes: number[], error: string) => {
+        setResults((value) => slotIndexes.reduce((results, slotIndex) => updateResultAt(results, slotIndex, { status: "failed", error }), value));
+    };
+
+    /** 把一次提交返回的图铺进它那一组结果位。返回真正存下来的图。 */
+    const fillSlots = async (result: GeneratedImageItem[], slotIndexes: number[], snapshot: { config: AiConfig }, durationMs: number) => {
+        const images = await Promise.all(
+            slotIndexes.map(async (slotIndex, offset) => {
+                const image = result[offset];
+                // A submission that came back with fewer images than the group expects leaves the
+                // trailing slots empty; report those rather than showing them as stuck pending.
+                if (!image) {
+                    setResults((value) => updateResultAt(value, slotIndex, { status: "failed", error: "接口没有返回图片" }));
+                    return null;
+                }
+                const stored = await storeGeneratedImage(image.dataUrl);
+                const nextImage: GeneratedImage = { id: image.id, dataUrl: stored.url, storageKey: stored.storageKey, durationMs, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType, requestedBackground: supportsImageBackground(snapshot.config.model) ? snapshot.config.imageBackground : undefined };
+                setResults((value) => updateResultAt(value, slotIndex, { status: "success", image: nextImage }));
+                return nextImage;
+            }),
+        );
+        return images.filter((image): image is GeneratedImage => Boolean(image));
+    };
+
+    /**
+     * 轮询这条记录里还没结束的任务，把图铺回结果位并写终局状态。
+     * 首次生成和刷新后的恢复共用这一份；activeLogIdsRef 挡住重复轮询。
+     */
+    const settleGenerationLog = async (log: GenerationLog, configOverride?: AiConfig) => {
+        if (!log.tasks?.length || activeLogIdsRef.current.has(log.id)) return;
+        const taskConfig = configOverride || { ...effectiveConfig, ...log.config, model: log.model, count: "1" };
+        // 渠道可能在两次打开之间被删掉或改了，这时会悄悄回退到默认渠道，把任务拿到 api.openai.com 去查。
+        // 宁可直说，也不要对着错的地址轮询十分钟。
+        if (!log.tasks.every((entry) => isAiConfigReady(taskConfig, entry.task.model))) {
+            failSlots(
+                log.tasks.flatMap((entry) => entry.slotIndexes),
+                "生成所用的渠道配置已变更，无法继续获取这次的结果",
+            );
+            await saveLog({ ...log, tasks: undefined, status: log.images.length ? "成功" : "失败" });
+            return;
+        }
+        activeLogIdsRef.current.add(log.id);
+        const controller = new AbortController();
+        pollControllersRef.current.add(controller);
+        setRunning(true);
+        setStartedAt((value) => value || performance.now());
+        const images = [...log.images];
+        const stillPending: GenerationLogTask[] = [];
+        let canceled = false;
         try {
-            saveLog(
-                buildLog({
-                    prompt: text,
-                    model,
-                    config: { ...snapshot.config, count: String(generationCount) },
-                    references: snapshot.references,
-                    durationMs: performance.now() - batchStartedAt,
-                    successCount,
-                    failCount,
-                    // The "N 张" tag counts images, while config.count stays the panel's own unit —
-                    // for Midjourney a count of submissions — so it can be restored on replay as-is.
-                    requestedImageCount: resultSlotCount,
-                    status: successCount ? "成功" : "失败",
-                    images: successImages,
+            await Promise.all(
+                log.tasks.map(async (entry) => {
+                    try {
+                        const outcome = await pollImageTask(taskConfig, entry.task, { signal: controller.signal });
+                        if (outcome.status === "deadline") {
+                            // 上游没报错，只是比我们愿意等的时间慢：句柄留着，重进页面会接着取。
+                            stillPending.push(entry);
+                            failSlots(entry.slotIndexes, `${imageTaskTimeoutMessage(outcome.detail)}（重新打开本页会继续获取结果）`);
+                            return;
+                        }
+                        images.push(...(await fillSlots(outcome.result, entry.slotIndexes, { config: taskConfig }, Date.now() - log.createdAt)));
+                    } catch (error) {
+                        if (isCanceledError(error)) {
+                            canceled = true;
+                            return;
+                        }
+                        failSlots(entry.slotIndexes, error instanceof Error ? error.message : "生成失败");
+                    }
                 }),
             );
-            successCount ? message.success("图片已生成") : message.error(failed?.reason instanceof Error ? failed.reason.message : "生成失败");
+            // 离开本页导致的中止：记录还是"生成中"、句柄也还在，什么都不写，下次进来原样接着取。
+            if (canceled) return;
+            const pendingSlots = stillPending.reduce((total, entry) => total + entry.slotIndexes.length, 0);
+            await saveLog({
+                ...log,
+                tasks: stillPending.length ? stillPending : undefined,
+                status: stillPending.length ? "生成中" : images.length ? "成功" : "失败",
+                images,
+                thumbnails: images.map((image) => image.dataUrl).filter(Boolean),
+                successCount: images.length,
+                failCount: Math.max(0, log.imageCount - images.length - pendingSlots),
+                durationMs: Date.now() - log.createdAt,
+            });
+            if (!stillPending.length) images.length ? message.success("图片已生成") : message.error("生成失败");
         } finally {
-            setRunning(false);
+            pollControllersRef.current.delete(controller);
+            activeLogIdsRef.current.delete(log.id);
+            if (!activeLogIdsRef.current.size) {
+                setRunning(false);
+                setStartedAt(0);
+            }
+        }
+    };
+
+    const resumePendingLogs = (items: GenerationLog[]) => {
+        let restoredResults = false;
+        for (const log of items) {
+            if (log.status !== "生成中" || !log.tasks?.length || activeLogIdsRef.current.has(log.id)) continue;
+            // items 是按时间倒序的，所以画面上铺的是最近那一条；更早的记录照样在后台取回结果。
+            if (!restoredResults) {
+                restoredResults = true;
+                setResults(Array.from({ length: log.imageCount || log.images.length }, (_, index) => (log.images[index] ? { id: log.images[index].id, status: "success" as const, image: log.images[index] } : { id: nanoid(), status: "pending" as const })));
+            }
+            void settleGenerationLog(log);
         }
     };
 
@@ -276,11 +435,16 @@ export default function ImagePage() {
         setDeleteConfirmOpen(false);
     };
 
-    const saveLog = (log: GenerationLog) => {
-        void logStore.setItem(log.id, serializeLog(log)).then(refreshLogs);
+    const saveLog = async (log: GenerationLog) => {
+        await logStore.setItem(log.id, serializeLog(log));
+        await refreshLogs();
     };
 
-    const refreshLogs = async () => setLogs(await readStoredLogs());
+    const refreshLogs = async () => {
+        const nextLogs = await readStoredLogs();
+        setLogs(nextLogs);
+        return nextLogs;
+    };
 
     const previewGenerationLog = async (log: GenerationLog) => {
         setPreviewLog(log);
@@ -293,7 +457,9 @@ export default function ImagePage() {
         if (log.config.imageReference) updateConfig("imageReference", log.config.imageReference);
         if (log.config.size) updateConfig("size", log.config.size);
         if (log.config.count) updateConfig("count", log.config.count);
-        setResults(log.images.map((image) => ({ id: image.id, status: "success", image: { ...image, requestedBackground: image.requestedBackground || (supportsImageBackground(log.config.imageModel || log.model) ? log.config.imageBackground : undefined) } })));
+        const images: GenerationResult[] = log.images.map((image) => ({ id: image.id, status: "success", image: { ...image, requestedBackground: image.requestedBackground || (supportsImageBackground(log.config.imageModel || log.model) ? log.config.imageBackground : undefined) } }));
+        // 还在生成中的记录：把没回来的位置留成转圈，轮询结束时会自己填上。
+        setResults(log.status === "生成中" ? [...images, ...Array.from({ length: Math.max(0, log.imageCount - images.length) }, () => ({ id: nanoid(), status: "pending" as const }))] : images);
     };
 
     const buildRequestSnapshot = () => {
@@ -311,47 +477,37 @@ export default function ImagePage() {
     };
 
     /**
-     * Fills one group of result slots from a single request. Every model but Midjourney gets a
-     * one-slot group; Midjourney renders 4 images per submission and cannot render fewer, so its
-     * slots come in groups of 4 and share one request rather than paying for four submissions.
+     * 重试单个结果位：单独发一次新请求，和整批生成一样先存句柄再轮询。
+     * Midjourney 一次出四张，但重试只补这一个位置，所以多出来的图会被丢掉——和以前一致。
      */
-    const runGenerationBatch = async (indexes: number[], snapshot: { text: string; config: AiConfig; references: ReferenceImage[] }): Promise<GeneratedImage[]> => {
-        const itemStartedAt = performance.now();
-        try {
-            const result = snapshot.references.length ? await requestEdit(snapshot.config, snapshot.text, snapshot.references) : await requestGeneration(snapshot.config, snapshot.text);
-            if (!result.length) throw new Error("接口没有返回图片");
-            const durationMs = performance.now() - itemStartedAt;
-            const images = await Promise.all(
-                indexes.map(async (slotIndex, offset) => {
-                    const image = result[offset];
-                    // A submission that came back with fewer images than the group expects leaves the
-                    // trailing slots empty; report those rather than showing them as stuck pending.
-                    if (!image) {
-                        setResults((value) => updateResultAt(value, slotIndex, { status: "failed", error: "接口没有返回图片" }));
-                        return null;
-                    }
-                    const stored = await storeGeneratedImage(image.dataUrl);
-                    const nextImage: GeneratedImage = { id: image.id, dataUrl: stored.url, storageKey: stored.storageKey, durationMs, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType, requestedBackground: supportsImageBackground(snapshot.config.model) ? snapshot.config.imageBackground : undefined };
-                    setResults((value) => updateResultAt(value, slotIndex, { status: "success", image: nextImage }));
-                    return nextImage;
-                }),
-            );
-            const stored = images.filter((image): image is GeneratedImage => Boolean(image));
-            if (!stored.length) throw new Error("接口没有返回图片");
-            return stored;
-        } catch (error) {
-            const errorText = error instanceof Error ? error.message : "生成失败";
-            setResults((value) => indexes.reduce((results, slotIndex) => updateResultAt(results, slotIndex, { status: "failed", error: errorText }), value));
-            throw error;
-        }
-    };
-
-    const retryResult = (index: number) => {
+    const retryResult = async (index: number) => {
         const snapshot = buildRequestSnapshot();
         if (!snapshot) return;
         setPreviewLog(null);
         setResults((value) => updateResultAt(value, index, { status: "pending", error: undefined, image: undefined }));
-        void runGenerationBatch([index], snapshot).catch(() => {});
+        const controller = new AbortController();
+        pollControllersRef.current.add(controller);
+        try {
+            const created = snapshot.references.length
+                ? await createEditTask(snapshot.config, snapshot.text, snapshot.references, undefined, { signal: controller.signal })
+                : await createGenerationTask(snapshot.config, snapshot.text, { signal: controller.signal });
+            if ("images" in created) {
+                await fillSlots(created.images, [index], snapshot, 0);
+                return;
+            }
+            const startedAtMs = performance.now();
+            const outcome = await pollImageTask(snapshot.config, created.task, { signal: controller.signal });
+            if (outcome.status === "deadline") {
+                failSlots([index], imageTaskTimeoutMessage(outcome.detail));
+                return;
+            }
+            await fillSlots(outcome.result, [index], snapshot, performance.now() - startedAtMs);
+        } catch (error) {
+            if (isCanceledError(error)) return;
+            failSlots([index], error instanceof Error ? error.message : "生成失败");
+        } finally {
+            pollControllersRef.current.delete(controller);
+        }
     };
 
     return (
@@ -652,6 +808,11 @@ function FailedImageCard({ error, onRetry }: { error: string; onRetry: () => voi
     );
 }
 
+/** 离开页面导致的中止，不是生成失败：文案由 readAxiosError 统一成"请求已取消"。 */
+function isCanceledError(error: unknown) {
+    return error instanceof Error && (error.message === "请求已取消" || error.name === "AbortError");
+}
+
 function updateResultAt(results: GenerationResult[], index: number, next: Partial<GenerationResult>) {
     return results.map((item, itemIndex) => (itemIndex === index ? { ...item, ...next } : item));
 }
@@ -737,6 +898,11 @@ function LogCard({ log, selected, active, onSelectedChange, onClick }: { log: Ge
                 </div>
                 <div className="grid justify-items-end gap-2">
                     <div className="flex gap-1">
+                        {log.status === "生成中" ? (
+                            <Tag className="m-0 flex h-6 items-center rounded-md px-1.5 text-xs leading-none" color="processing">
+                                生成中
+                            </Tag>
+                        ) : null}
                         <Tag className="m-0 flex h-6 items-center rounded-md px-1.5 text-xs leading-none" color="blue">
                             成功 {log.successCount ?? log.imageCount}
                         </Tag>
@@ -805,6 +971,7 @@ async function normalizeLog(log: Partial<GenerationLog>): Promise<GenerationLog>
         size: log.size || config.size || "",
         quality: log.quality || config.quality || "",
         status: log.status || "成功",
+        tasks: log.tasks,
         images,
         thumbnails: images.map((image) => image.dataUrl).filter(Boolean),
     };
@@ -866,6 +1033,7 @@ function buildLog({
     successCount,
     failCount,
     requestedImageCount,
+    tasks,
     status,
     images,
 }: {
@@ -879,6 +1047,7 @@ function buildLog({
     requestedImageCount: number;
     status: GenerationLog["status"];
     images: GeneratedImage[];
+    tasks?: GenerationLogTask[];
 }): GenerationLog {
     const logConfig = {
         model: config.model,
@@ -905,6 +1074,7 @@ function buildLog({
         size: logConfig.size,
         quality: logConfig.quality,
         status,
+        tasks: tasks?.length ? tasks : undefined,
         images,
         thumbnails: images.map((image) => image.dataUrl).filter(Boolean),
     };

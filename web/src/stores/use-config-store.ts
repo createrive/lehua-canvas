@@ -114,6 +114,8 @@ export const defaultWebdavSyncConfig: WebdavSyncConfig = {
 };
 
 type ConfigStore = {
+    /** 配置存在 IndexedDB 里，是异步读出来的。读完之前 config 还是默认值（api.openai.com + 空 Key）。 */
+    hydrated: boolean;
     config: AiConfig;
     webdav: WebdavSyncConfig;
     isConfigOpen: boolean;
@@ -209,6 +211,7 @@ const indexedDbConfigStorage = {
 export const useConfigStore = create<ConfigStore>()(
     persist(
         (set, get) => ({
+            hydrated: false,
             config: defaultConfig,
             webdav: defaultWebdavSyncConfig,
             isConfigOpen: false,
@@ -274,6 +277,9 @@ export const useConfigStore = create<ConfigStore>()(
                         audioModels: Array.isArray(persistedConfig.audioModels) ? normalizeModelList(config.audioModels, channels) : filterModelsByCapability(models, "audio"),
                     },
                 };
+            },
+            onRehydrateStorage: () => () => {
+                useConfigStore.setState({ hydrated: true });
             },
         },
     ),
