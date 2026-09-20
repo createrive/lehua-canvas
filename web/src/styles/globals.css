@@ -140,6 +140,112 @@
 }
 
 @layer utilities {
+    /* The hero stays dark in both themes, so it carries its own palette instead of reading the theme tokens. */
+    .home-hero {
+        --hero-violet: #7c5cff;
+        --hero-violet-soft: #a78bfa;
+        --hero-indigo: #4c3ad6;
+        --hero-magenta: #d946a8;
+        --hero-ink: #07060d;
+        --hero-text: #f5f3ff;
+        --hero-muted: #a09bbb;
+        --px: 0;
+        --py: 0;
+        background: var(--hero-ink);
+        color: var(--hero-text);
+    }
+
+    .home-hero-aurora {
+        background: linear-gradient(90deg, #ffffff 0%, #ffffff 34%, var(--hero-violet-soft) 50%, #ffffff 66%, #ffffff 100%);
+        background-size: 220% 100%;
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        animation: ai-title-aurora 7s ease-in-out infinite;
+    }
+
+    .home-hero-ring {
+        background: conic-gradient(from 0deg, transparent 0deg, var(--hero-indigo) 60deg, var(--hero-violet) 140deg, var(--hero-magenta) 210deg, var(--hero-violet) 280deg, transparent 350deg);
+        filter: blur(38px);
+        opacity: 0.85;
+        animation: home-hero-ring-spin 26s linear infinite;
+        will-change: transform;
+    }
+
+    .home-hero-ring-inner {
+        border: 1.5px solid rgba(196, 181, 253, 0.7);
+        box-shadow:
+            0 0 48px rgba(124, 92, 255, 0.6),
+            inset 0 0 60px rgba(124, 92, 255, 0.35);
+        animation: home-hero-ring-spin 38s linear infinite reverse;
+        will-change: transform;
+    }
+
+    /* Outer layer takes the pointer parallax; the inner layer owns the float keyframes. */
+    .home-hero-card {
+        transform: translate3d(calc(var(--px) * var(--depth) * 20px), calc(var(--py) * var(--depth) * 16px), 0) scale(calc(0.62 + var(--depth) * 0.38));
+        opacity: calc(0.42 + var(--depth) * 0.58);
+        filter: blur(calc((1 - var(--depth)) * 1.6px));
+        transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+        will-change: transform;
+    }
+
+    .home-hero-card-float {
+        animation: home-hero-card-float var(--dur, 8s) ease-in-out var(--delay, 0s) infinite;
+        will-change: transform;
+    }
+
+    /* The figure's baked halo has a hard bottom edge; fade it into the ground glow. */
+    .home-hero-figure {
+        mask-image: linear-gradient(to bottom, #000 0%, #000 86%, transparent 100%);
+        -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 86%, transparent 100%);
+    }
+
+    .home-hero-sparkle {
+        animation: home-hero-sparkle 3.6s ease-in-out infinite;
+    }
+
+    @keyframes home-hero-ring-spin {
+        to {
+            transform: rotate(360deg);
+        }
+    }
+
+    @keyframes home-hero-card-float {
+        0%,
+        100% {
+            transform: translate3d(0, 0, 0);
+        }
+        50% {
+            transform: translate3d(0, -14px, 0);
+        }
+    }
+
+    @keyframes home-hero-sparkle {
+        0%,
+        100% {
+            opacity: 0.5;
+            transform: scale(0.88);
+        }
+        50% {
+            opacity: 1;
+            transform: scale(1.1);
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .home-hero-aurora,
+        .home-hero-ring,
+        .home-hero-ring-inner,
+        .home-hero-card-float,
+        .home-hero-sparkle {
+            animation: none;
+        }
+        .home-hero-card {
+            transition: none;
+        }
+    }
+
     .ai-title-aurora {
         background: linear-gradient(90deg, #111827 0%, #111827 36%, #6b7280 54%, #111827 72%, #111827 100%);
         background-size: 220% 100%;
@@ -469,4 +575,24 @@
 ::view-transition-new(root) {
     animation: none;
     mix-blend-mode: normal;
+}
+
+/* Header sits on the always-dark hero, so it keeps light chrome regardless of theme.
+   Kept outside @layer on purpose: antd's unlayered a/button reset outranks any layered rule. */
+.home-nav a,
+.home-nav button {
+    color: rgba(245, 243, 255, 0.85);
+}
+
+.home-nav a:hover,
+.home-nav button:hover {
+    color: #ffffff;
+}
+
+.home-nav a[aria-current="page"] {
+    color: #ffffff;
+}
+
+.home-nav a[aria-current="page"]::after {
+    background-color: #ffffff;
 }

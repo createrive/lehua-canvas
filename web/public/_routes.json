@@ -1,5 +1,16 @@
 {
     "version": 1,
-    "include": ["/*"],
-    "exclude": ["/assets/*", "/icons/*", "/logo.svg", "/_redirects", "/_routes.json"]
+    "include": [
+        "/*"
+    ],
+    "exclude": [
+        "/assets/*",
+        "/icons/*",
+        "/logo.svg",
+        "/_redirects",
+        "/_routes.json",
+        "/og.png",
+        "/hero-figure.webp",
+        "/showcase/*"
+    ]
 }

@@ -9,6 +9,21 @@ export function loginPage() {
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>登录 · 无限画布</title>
 <link rel="icon" href="/logo.svg" />
+<meta name="robots" content="noindex" />
+<!-- 门禁会用这一页替掉 index.html，社交平台抓到的也是它，所以分享卡片的元信息必须写在这里。 -->
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="无限画布" />
+<meta property="og:url" content="https://canvas.lehua.chat/" />
+<meta property="og:title" content="无限画布 · 让想象力突破边界" />
+<meta property="og:description" content="开源 AI 图片创作工作台：在无限画布中生成、连接和重组图片、文字与图形，让创作从单次生成变成连续推演。" />
+<meta property="og:image" content="https://canvas.lehua.chat/og.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="无限画布 · 让想象力突破边界" />
+<meta name="twitter:description" content="开源 AI 图片创作工作台：在无限画布中生成、连接和重组图片、文字与图形，让创作从单次生成变成连续推演。" />
+<meta name="twitter:image" content="https://canvas.lehua.chat/og.png" />
 <style>
 :root { color-scheme: light dark; }
 * { box-sizing: border-box; }

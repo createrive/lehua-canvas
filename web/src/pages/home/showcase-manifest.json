@@ -1,0 +1,289 @@
+{
+  "hero": [
+    {
+      "id": "davidwu-gpt-image2-prompts:b7a56873cd771f2c",
+      "title": "怀旧动漫风电影海报",
+      "prompt": "An anime movie poster in the style of {The Lord of the Rings}, with the anime art style of \"High School DXD\". The poster shows visible fold creases, with physical damage and scuff marks at the crease areas from prolonged repeated folding, and colors have faded in some places. The surface is covered with irregular fold marks, turning traces, and scratches—these are minor wear accumulated through constant handling, like the irreversible process of entropy continuously expanding.\nHowever, the beautiful memories preserved in our hearts remain completely intact. When you gaze at this nostalgia-filled poster, what you feel is the emotional essence carried by those collectibles that have become incredibly precious over time.",
+      "tags": [
+        "海报设计",
+        "poster",
+        "photis (Sora)"
+      ],
+      "image": "/showcase/hero-00.6916c862.webp"
+    },
+    {
+      "id": "freestylefly-gpt-image-2:23e8b0175874e1bb",
+      "title": "黑色高定酒店套房写真",
+      "prompt": "Create a hyper-realistic luxury fashion portrait inspired by premium fashion-week editorials.\n\nIMPORTANT:\nGenerate ONLY ONE SINGLE VERTICAL IMAGE.\n\nSTYLE:\nLuxury fashion realism.\nProfessional couture photography.\nPremium editorial atmosphere.\n\nMAIN CONCEPT:\nA beautiful adult Asian fashion model photographed inside a luxury hotel suite.\n\nOUTFIT:\nElegant black couture mini dress.\nLuxury embroidered details.\nPremium designer fashion aesthetic.\n\nBACKGROUND:\nLuxury hotel interior.\nSoft neutral decor.\nElegant cinematic depth blur.\n\nLIGHTING:\nSoft luxury window lighting.\nProfessional fashion-editorial reflections.\nNatural skin texture.\n\nMOOD:\nBold.\nElegant.\nHigh-fashion energy.\n\nQUALITY:\nUltra realistic native 4K HDR realism.\nProfessional magazine quality.\nVertical 9:16.",
+      "tags": [
+        "gpt-image-2",
+        "Photography & Realism",
+        "UI"
+      ],
+      "image": "/showcase/hero-01.a5d8ea3a.webp"
+    },
+    {
+      "id": "freestylefly-gpt-image-2:cbd02d97b0731d88",
+      "title": "双重曝光时尚肖像",
+      "prompt": "A cinematic double-exposure fashion portrait featuring a woman with the uploaded face used 100% as reference, wearing stylish metallic aviator sunglasses. The composition artfully blends a large, semi-transparent close-up profile of her face on the left with her full-body figure standing confidently on the right. She wears an open, light-grey textured corduroy shirt layered over a dark grey fitted t-shirt and dark denim jeans, posing naturally with her hands in her pockets. She has long, flowing dark hair, flawless skin, elegant feminine features, and a confident, sophisticated expression.\n\nThe background is a minimalist neutral studio setting, allowing the double-exposure composition to remain the visual focus. The color grading features a sophisticated warm desaturated sepia and charcoal palette, enhanced by a soft golden-orange light-leak flare in the upper-right corner. Professional 85mm lens photography with high-contrast yet soft cinematic lighting accentuates the fabric textures, facial details, and layered portrait effect.\n\nUltra-realistic skin texture, luxury fashion-editorial aesthetic, premium magazine-cover quality, subtle film grain, cinematic depth, elegant shadows, refined color grading, modern retro-inspired styling, masterpiece composition, ultra-sharp focus, visually striking storytelling, high-end commercial fashion campaign look.",
+      "tags": [
+        "gpt-image-2",
+        "Photography & Realism",
+        "Poster"
+      ],
+      "image": "/showcase/hero-02.1928b8ad.webp"
+    },
+    {
+      "id": "davidwu-gpt-image2-prompts:35135aaa6cc23891",
+      "title": "金色吊坠项链",
+      "prompt": "A photorealistic close-up image showing a gold pendant necklace held by a woman's hand. The pendant features an embossed design of [image / emoji], hanging from a polished gold chain. The background is a soft, blurred neutral beige tone, with natural lighting, realistic skin tones, product photography style, 16:9 aspect ratio.",
+      "tags": [
+        "产品展示图",
+        "product",
+        "@azed_ai"
+      ],
+      "image": "/showcase/hero-03.416801fa.webp"
+    },
+    {
+      "id": "davidwu-gpt-image2-prompts:0b918943df0962bc",
+      "title": "可爱珐琅别针",
+      "prompt": "Convert the person in the attached image into a cute enamel pin style. Use shiny metallic outlines and vibrant enamel fill colors. Do not add any extra elements. Square mockup format, white background.",
+      "tags": [
+        "产品展示图",
+        "product",
+        "@gnrlyxyz"
+      ],
+      "image": "/showcase/hero-04.22f732ac.webp"
+    },
+    {
+      "id": "freestylefly-gpt-image-2:48ce32e8ec774159",
+      "title": "都市飞鸟街头肖像",
+      "prompt": "A stylish cinematic portrait of a confident young woman leaning casually against a textured urban concrete wall, surrounded by vibrant flying birds including blue macaws, white seagulls, and a colorful hummingbird. Black graffiti-style bird silhouettes painted on the wall create an artistic street-art vibe. She is wearing a trendy all-white outfit — oversized denim jacket, fitted graphic tee, skinny jeans, and black sneakers. Soft natural daylight, realistic shadows, ultra-detailed fashion photography, urban luxury aesthetic, sharp facial features, glossy hair, high-end editorial style, dynamic composition, photorealistic, depth of field, 8K quality.",
+      "tags": [
+        "gpt-image-2",
+        "Photography & Realism",
+        "Realistic"
+      ],
+      "image": "/showcase/hero-05.9b99c234.webp"
+    },
+    {
+      "id": "freestylefly-gpt-image-2:8d23cf6c86e834a7",
+      "title": "都市落日时尚大片",
+      "prompt": "[中文]\n一张超现实电影感时尚照片，一位二十出头惊艳的年轻女性，全身可见，站在现代城市中心，黄金时段。\n她随意地单肩靠在交通信号灯杆上，没有意识到相机的存在，仿佛这一刻是自然捕捉的。\n她穿着紧身蓝色牛仔裤、棕色皮靴，以及一件短款棕色麂皮夹克，带有柔软羊皮翻领。夹克下，一件极简深色露脐上衣，隐约露出精致的乳沟和紧致的腹部。\n\n她的体型天生女性化，均衡而优雅，姿态自信。\n一只手穿过她丰盈的浅棕色长发，将其向后撩起，头部微微转向那一侧，眼睛自然地看向别处，没有摆拍。\n\n肤色为轻微日晒后的奶油般柔和光泽，真实肌肤纹理，细腻毛孔与高光——毫无塑料感。\n妆容醒目却精致：清晰的眼部、浓密睫毛、立体腮红、柔和修容，以及自然光泽唇——具备高端美妆广告质感。\n光线为温暖金色时段阳光，包裹她的轮廓与发丝，营造柔和高光与电影感对比。\n背景为城市街道，汽车与都市灯光以强烈散景呈现，浅景深——焦点锁定在女性身上。\n\n使用全画幅电影摄影机拍摄，85mm镜头，f/1.8，超现实细节，高动态范围，电影级调色，胶片质感，顶级时尚大片美学，高预算电影剧照氛围。\n\n[English]\nA hyper-realistic cinematic fashion photograph of a stunning young woman in her early 20s, full body visible, standing in a modern city center during golden hour.\nShe leans casually with one shoulder against a traffic light pole, unaware of the camera, as if the moment was captured naturally.\nShe wears skinny blue jeans, brown leather boots, and a cropped brown suede jacket with a soft shearling collar. Under the jacket, a minimal dark crop top reveals a subtle cleavage and toned midriff.\n\nHer physique is naturally feminine, balanced and elegant, with confident posture.\nOne hand runs through her long, voluminous curly light-brown hair, lifting it back in motion. Her head is turned slightly toward that side, eyes looking away naturally, not posing.\n\nSkin tone is lightly sun-kissed with a soft creamy glow, realistic skin texture, subtle pores and highlights — no plastic look.\nMakeup is striking but refined: defined eyes, bold lashes, sculpted cheeks, soft contour, and natural glossy lips — editorial beauty campaign quality.\nLighting is warm golden hour sunlight, wrapping around her silhouette and hair, creating soft highlights and cinematic contrast.\nBackground is an urban street with cars and city lights rendered in strong bokeh, shallow depth of field — focus locked on the woman.\n\nShot on a full-frame cinema camera, 85mm lens, f/1.8, ultra-realistic detail, high dynamic range, cinematic color grading, film-like tones, premium fashion editorial aesthetic, high-budget movie still feeling.",
+      "tags": [
+        "gpt-image-2",
+        "Photography & Realism",
+        "Realistic"
+      ],
+      "image": "/showcase/hero-06.294ffab9.webp"
+    },
+    {
+      "id": "freestylefly-gpt-image-2:db55da3fc3098e9c",
+      "title": "红跑道低角度夏日人像",
+      "prompt": "Use the uploaded portrait photo as the appearance reference for the person. Create a bright photorealistic outdoor portrait of a young woman lying on a red running track on a modern white arch pedestrian bridge. Ultra-wide low-angle selfie perspective, her arm reaching toward the camera in the foreground, relaxed pose, wired headphones around her neck, white sleeveless top, loose gray pants, black hair spread on the ground. Clean blue sky with soft white clouds, strong midday sunlight, crisp shadows, high clarity, fresh youthful mood, architectural symmetry, realistic skin texture, cinematic composition, 3:4 vertical image\n\nNegative Prompt:\n\nwatermark, logo, text, caption, signature, AI label, extra fingers, deformed hands, distorted face, wrong identity, duplicate person, blurry face, low resolution, over-smoothed skin, plastic skin, unnatural anatomy, bad perspective, messy background, harsh artifacts, overexposure, underexposure",
+      "tags": [
+        "gpt-image-2",
+        "Photography & Realism",
+        "Realistic"
+      ],
+      "image": "/showcase/hero-07.d1f5869a.webp"
+    },
+    {
+      "id": "freestylefly-gpt-image-2:ea415bf50eb65ade",
+      "title": "东京街头胶片人像",
+      "prompt": "film photography, candid street snapshot aesthetic, razor-sharp focus on subject, shallow depth of field with soft blurred urban background, bright daylight, slightly overexposed highlights, vivid contrast, subtle analog film texture, heavy film grain, nostalgic cinematic atmosphere, Tokyo backstreet neighborhood scene near a quiet train station, narrow pedestrian street lined with Japanese convenience stores, vintage vending machines, small ramen shops, hanging signs with faded typography, bicycles parked along tiled sidewalks, utility poles and overhead wires stretching across the sky, scattered fallen leaves on the ground, distant pedestrians and passing taxis softly blurred in the background, warm afternoon sunlight with deep blue sky, realistic street fashion photography style, effortless cool street vibe, vibrant colors with slightly muted faded film tones, beautiful 19-year-old Chinese female influencer, fair porcelain skin with cold pale undertones, exquisite natural makeup, glossy soft lips, defined brows, delicate lashes, soft messy long black hair with natural flowing curves, wearing an off-shoulder white fluffy faux fur jacket, playful yet subtly seductive expression, lazy dreamy vintage filter, ultra high-quality details, intentionally mundane phone-camera snapshot feeling, casual accidental composition, imperfect framing, realistic iPhone photography texture, spontaneous candid energy, highly attractive girl casually posing in the middle of the sidewalk, body facing away from the camera while turning her head back toward the lens with direct eye contact, relaxed posture, soft wind moving her hair, emotional youthful atmosphere, modern Asian street fashion editorial, soft haze, layered composition, masterpiece, best quality, ultra detailed, slight motion blur from slow shutter, authentic everyday realism, “BubbleBrain” small handwritten signature text on bottom corner --ar 9:16",
+      "tags": [
+        "gpt-image-2",
+        "Photography & Realism",
+        "UI"
+      ],
+      "image": "/showcase/hero-08.4143eed8.webp"
+    },
+    {
+      "id": "banana-prompt-quicker:3fc917e80e504480",
+      "title": "原创宝可梦生成",
+      "prompt": "根据此物体（提供的照片）创作一个原创生物。该生物应看起来像是属于一个奇幻怪物捕捉宇宙，具有受复古日式RPG怪物艺术影响的可爱或酷炫设计。图像必须包含：\n  – 生物的全身视图，灵感来自物体的形状、材料或用途。\n  – 在其脚边有一个小球体或胶囊（类似于精灵球），其设计图案和颜色与物体的外观相匹配——不是标准的精灵球，而是自定义设计。\n  – 为生物发明的名字，显示在其旁边或下方。 – 其元素类型（例如火、水、金属、自然、电……），基于物体的核心属性。插图应看起来像是来自奇幻生物百科全书，线条清晰，阴影柔和，设计富有表现力且以角色为驱动。",
+      "tags": [
+        "有趣",
+        "@Anima_Labs"
+      ],
+      "image": "/showcase/hero-09.b765cd54.webp"
+    },
+    {
+      "id": "freestylefly-gpt-image-2:2d86377d4cc3e6c8",
+      "title": "黑白排版侧脸肖像海报",
+      "prompt": "High-contrast black and white typographic portrait poster of [HUMAN], shown in side profile with [FEATURE]. Build the portrait with bold black silhouette blocks, sharp negative space, rough ink edges, fragmented stencil shapes, tiny editorial microtext, vertical typographic accents and expressive hand-drawn calligraphic marks. Integrate one large readable text block saying “[TEXT]” in 2 to 4 stacked lines, placed only inside the neck and body area, using oversized scribbled lettering that feels fused into the silhouette. Include a graphic design logo reading “[LOGO]” near the footer. Minimal off-white paper background, asymmetrical layout, cropped vertical composition, experimental editorial poster design, raw ink print texture, aspect ratio 4:5.",
+      "tags": [
+        "gpt-image-2",
+        "Posters & Typography",
+        "UI"
+      ],
+      "image": "/showcase/hero-10.dfd8f95c.webp"
+    },
+    {
+      "id": "freestylefly-gpt-image-2:a77b6cbdf6fae167",
+      "title": "屋顶球场日落人像",
+      "prompt": "Ultra-realistic, high-quality portrait of a stylish young South Asian woman standing gracefully on a colorful urban rooftop basketball court at sunset. She is standing in a relaxed and elegant posture with her weight naturally shifted to one leg, shoulders relaxed, and one hand gently resting by her side while the other lightly touches the edge of her varsity jacket. Her body is slightly angled toward the camera, creating a confident yet sophisticated appearance. She is looking directly into the camera with a warm, natural smile, projecting confidence, charm, and effortless style.",
+      "tags": [
+        "gpt-image-2",
+        "Photography & Realism",
+        "Realistic"
+      ],
+      "image": "/showcase/hero-11.8f565aa3.webp"
+    },
+    {
+      "id": "davidwu-gpt-image2-prompts:76a50887d8f1c2e9",
+      "title": "梦幻海底场景冰棍",
+      "prompt": "A tilted first-person perspective shot of a hand holding a surreal popsicle. The popsicle has a transparent blue shell, inside which an underwater scene is displayed: a small diver, several small fish and floating bubbles, along with rolling waves, with a green popsicle stick running through the center. The popsicle is slightly melted, with a wooden stick at the bottom that the hand is gripping. The background is a soft-focus New York street scene, shot in a high-end product photography style.",
+      "tags": [
+        "食物摄影",
+        "food",
+        "@madpencil_"
+      ],
+      "image": "/showcase/hero-12.4574df4c.webp"
+    },
+    {
+      "id": "freestylefly-gpt-image-2:f64f410744d9470f",
+      "title": "巨型游戏手柄街头 Campaign",
+      "prompt": "Luxury futuristic streetwear campaign poster featuring a confident athletic girl sitting on a gigantic oversized retro gaming controller instead of sunglasses, clean editorial advertising aesthetic, massive bold typography in the background saying “ENERGY”, glossy reflective floor, cinematic studio lighting, pastel neon color palette with lavender, silver, and soft cyan tones.\n\nThe girl has curly shoulder-length hair, relaxed confident attitude, wearing an oversized white graphic T-shirt, loose black athletic shorts, high white socks, and modern sneakers. Casual sporty fashion styling, natural makeup, youthful Gen-Z streetwear vibe. She is casually seated on top of the giant gaming controller with one leg hanging down and one knee raised, looking away from the camera with cool effortless confidence.\n\nThe oversized gaming controller is ultra detailed with futuristic buttons, glowing accents, premium matte materials, and soft LED reflections. Minimal luxury branding on the controller side. Giant cream-colored typography fills the background vertically in a bold condensed font.\n\nEnvironment: seamless studio backdrop with glossy floor reflections, high-end commercial fashion photography, ultra realistic textures, dramatic shadows, premium editorial layout, modern tech-fashion advertisement aesthetic, symmetrical composition, luxury product campaign style, 4:3 aspect ratio, hyper detailed, photorealistic.",
+      "tags": [
+        "gpt-image-2",
+        "Posters & Typography",
+        "Poster"
+      ],
+      "image": "/showcase/hero-13.6fdf6d77.webp"
+    }
+  ],
+  "wall": [
+    {
+      "id": "freestylefly-gpt-image-2:0f78540965a86402",
+      "title": "唱片公司楼梯间写真人像",
+      "prompt": "Use case: photorealistic-natural\nAsset type: cinematic portrait image, final target size 1216x1536 portrait\n\nCreate a photorealistic image of a fictional adult Korean female idol in her mid-20s, not resembling any real celebrity. Maintain a Japanese negative film look: soft overexposure, faded neutrals, low contrast, subtle grain, and imperfect snapshot framing.\n\nScene/backdrop: the back stairwell of a small record label building, with moving boxes, scuffed concrete steps, a gray metal handrail, and a pale security light. The atmosphere should feel quiet, slightly intimate, and workaday, as if caught in a private in-between moment after practice and during moving day.\n\nSubject: a Korean female idol with a naturally attractive, understated sensuality rather than overt glamour. She should feel quietly magnetic, relaxed, and a little teasing without being provocative.\n\nWardrobe/props: a slightly cropped black blazer worn casually and slightly open, over a fitted heather-gray ribbed tee that softly outlines the figure without revealing cleavage, loose khaki cargo pants sitting naturally on the waist, a thin silver chain necklace, a roll of black gaffer tape placed beside her, and one sneaker lace still half-tied. The styling should feel subtly sexier and more feminine than purely casual, but still fully modest and non-revealing.\n\nComposition/framing: tall portrait. The subject is seated on the stairs with one knee slightly raised and one leg relaxed lower on the step, leaning back lightly with one hand braced behind her on the stair for support. The other hand is near her half-tied sneaker, as if she has just paused while tying it. Her blazer falls naturally along the body, her posture creating a soft, elegant silhouette. Her head is tilted up toward the camera with a calm, slightly sultry, self-possessed expression. The pose should feel candid yet subtly alluring, natural rather than staged.\n\nLighting/mood: flat stairwell light, understated backstage realism, soft grain, muted tones, gentle highlight bloom, and a quiet intimate mood. Keep the image photorealistic, restrained, and cinematic, with no excessive glamour and no nudity.\n\nAdd small white handwriting signature text \"BubbleBrain\" on the bottom right corner.\n\n--2:3",
+      "tags": [
+        "gpt-image-2",
+        "Photography & Realism",
+        "UI"
+      ],
+      "image": "/showcase/wall-00.635a5747.webp"
+    },
+    {
+      "id": "davidwu-gpt-image2-prompts:670671cd97404156",
+      "title": "Logo造型创意书架",
+      "prompt": "Take a photo of a modern bookshelf whose design is inspired by the shape of [LOGO]. The bookshelf is made of smooth, interconnected curves forming multiple sections of varying sizes. The overall material is smooth matte black metal with wooden shelves inside the curves. Soft warm LED light strips outline the inner curve contours. The bookshelf is mounted on a neutral-toned wall, displaying colorful books, small green plants, and minimalist art pieces. The overall atmosphere is creative, elegant, and slightly futuristic.",
+      "tags": [
+        "产品展示图",
+        "product",
+        "@umesh_ai"
+      ],
+      "image": "/showcase/wall-01.9bf00bc8.webp"
+    },
+    {
+      "id": "freestylefly-gpt-image-2:99a0b871c9047c4f",
+      "title": "Y2K 金色时刻人像",
+      "prompt": "candid portrait of a beautiful young blonde woman, 21 years old, glowing sun-kissed skin, wearing a baby pink velour tracksuit and butterfly clips in her hair, smiling brightly at the camera, golden hour warm light, palm trees, y2k aesthetic, glossy lips",
+      "tags": [
+        "gpt-image-2",
+        "Photography & Realism",
+        "UI"
+      ],
+      "image": "/showcase/wall-02.0c075a7a.webp"
+    },
+    {
+      "id": "banana-prompt-quicker:91c79527b1d1ef5c",
+      "title": "剪影艺术",
+      "prompt": "一个 [东方巨龙] 的基础轮廓剪影。背景为亮黄色，剪影为纯黑色实心填充。",
+      "tags": [
+        "有趣",
+        "@umesh_ai"
+      ],
+      "image": "/showcase/wall-03.aaa618fa.webp"
+    },
+    {
+      "id": "freestylefly-gpt-image-2:0dfcddb0440e967f",
+      "title": "黑白时尚人像拼贴海报",
+      "prompt": "{\n  \"prompt\": \"Vertical poster collage design, beige background, four stacked horizontal rounded rectangles containing black and white cinematic portraits of the same young woman wearing sunglasses in different stylish poses. Foreground features a full-color high-quality cutout of the woman on the left side, wearing a pink mauve fitted shirt, black pants, sunglasses, confident cool pose, modern fashion editorial style, soft studio lighting, ultra realistic, premium magazine aesthetic, depth and shadow effects, clean minimal layout, 2:3 aspect ratio.\",\n  \"aspect_ratio\": \"2:3\"\n}",
+      "tags": [
+        "gpt-image-2",
+        "Photography & Realism",
+        "Poster"
+      ],
+      "image": "/showcase/wall-04.3b498be6.webp"
+    },
+    {
+      "id": "davidwu-gpt-image2-prompts:73475cb40a568e8d",
+      "title": "彩色矢量艺术海报",
+      "prompt": "The location is \"London, United Kingdom,\" generate a colorful vector art poster featuring iconic landmarks, cultural symbols, and local elements arranged in a visually dynamic composition. Use bold, flat colors with clean lines and geometric shapes. Include the city name prominently in a stylish, modern typeface. The design should feel vibrant, celebratory, and suitable for travel or tourism promotion.",
+      "tags": [
+        "海报设计",
+        "poster",
+        "@michaelrabone"
+      ],
+      "image": "/showcase/wall-05.909d0693.webp"
+    },
+    {
+      "id": "freestylefly-gpt-image-2:72ba187b05e705de",
+      "title": "运动时尚三联 Campaign",
+      "prompt": "Cinematic sports fashion collage, 3-panel layout, top panel large hero shot of a female tennis athlete sitting confidently on an oversized tilted tennis racket, deep green luxury court backdrop, reflective glossy floor, bold oversized typography “PRECISION” in background, dramatic editorial lighting, ultra-clean composition, high-fashion athletic aesthetic.\n\nBottom left panel: close-up portrait of the athlete with glowing skin, minimal makeup, soft light, text “FOCUS” and “FUEL” placed subtly.\n\nBottom right panel: full-body crouched pose holding racket, strong posture, text “DISCIPLINE DRIVES DOMINANCE”, grid-based layout lines, premium sports branding feel.\n\nConsistent color grading, dark green and white palette, sharp details, cinematic shadows, luxury campaign style, 1:1 aspect ratio.",
+      "tags": [
+        "gpt-image-2",
+        "Photography & Realism",
+        "Poster"
+      ],
+      "image": "/showcase/wall-06.2e3ae005.webp"
+    },
+    {
+      "id": "davidwu-gpt-image2-prompts:59e19706d51d39f6",
+      "title": "定制Q版钥匙扣",
+      "prompt": "A close-up photo showing a cute and colorful keychain held in a person's hand. The keychain is designed in a chibi style of [reference image]. The keychain is made of soft rubber material with thick black outlines, connected to a small silver key ring, with a neutral-toned background.",
+      "tags": [
+        "3D/手办/潮玩",
+        "3d_cute",
+        "@azed_ai"
+      ],
+      "image": "/showcase/wall-07.4d2ab15b.webp"
+    },
+    {
+      "id": "freestylefly-gpt-image-2:38b2d03f3256502b",
+      "title": "韩系极简氛围感少女写真",
+      "prompt": "[中文]\n9:16 竖版 — 杂志人像，单一主体  柔和的黑色迷雾滤镜，微妙的薄雾，柔和的高光泛光，柔和的色调  极简的室内空间，干净的背景，轻微的纹理  年轻韩国女性，淡妆，自然的皮肤纹理  服装：贴身的罗纹针织上衣或柔软的吊带背心叠穿在宽松衬衫下，搭配高腰短裤或裙子；面料轻微贴合身体曲线，柔软自然，无暴露元素  头发：略显凌乱，自然的蓬松度  姿势：坐在地板上，一条腿弯曲，另一条腿放松，身体微微倾斜，肩膀不对称，头部倾斜  构图：主体略微偏离中心，存在留白  表情：平静，略显疏离，自然的嘴唇  光线：柔和的侧光，温和的阴影衰减  氛围：低调，安静，通过自然的身体线条展现微妙的性感，放松且非摆拍  画质：细腻颗粒，轻微的柔和感，写实外观\n\n[English]\n9:16 vertical — editorial portrait, single subject  soft black mist filter, subtle haze, gentle highlight bloom, muted tones  minimal indoor space, clean background, slight texture  young Korean woman, minimal makeup, natural skin texture  outfit: fitted ribbed knit top or soft camisole layered under a loose shirt, paired with high-waisted shorts or skirt; fabric slightly clings to body shape, soft and natural, no revealing elements  hair: slightly messy, natural volume  pose: sitting on floor with one leg bent and the other relaxed, body slightly leaning, shoulders not aligned, head tilted  composition: subject slightly off-center, negative space present  expression: calm, slightly distant, natural lips  lighting: soft side light, gentle shadow falloff  mood: understated, quiet, subtly sensual through natural body lines, relaxed and unposed  quality: fine grain, slight softness, realistic look",
+      "tags": [
+        "gpt-image-2",
+        "Photography & Realism",
+        "UI"
+      ],
+      "image": "/showcase/wall-08.97464084.webp"
+    },
+    {
+      "id": "davidwu-gpt-image2-prompts:3d914f9348c9cc0f",
+      "title": "Emoji簇绒地毯",
+      "prompt": "Create an image showing a colorful, hand-tufted rug in the shape of the 🦖 emoji, laid on a minimalist floor background. The rug design is bold and playful, with a soft fluffy texture and thick-lined details. Shot from above with natural lighting, the overall style has a slightly quirky DIY aesthetic. Vibrant colors, cartoonish outlines, tactile and cozy material — similar to handmade tufted art rugs.",
+      "tags": [
+        "产品展示图",
+        "product",
+        "@gizakdag"
+      ],
+      "image": "/showcase/wall-09.15ac02af.webp"
+    },
+    {
+      "id": "banana-prompt-quicker:1696f5c764d5a997",
+      "title": "社交媒体相框融合",
+      "prompt": "根据所附照片创建一个风格化的3D Q版人物角色，准确保留人物的面部特征和服装细节。角色的左手比心（手指上方有红色爱心元素），姿势俏皮地坐在一个巨大的Instagram相框边缘，双腿悬挂在框外。相框顶部显示用户名『Beauty』，四周漂浮着社交媒体图标（点赞、评论、转发）。",
+      "tags": [
+        "有趣",
+        "@dotey"
+      ],
+      "image": "/showcase/wall-10.569cb00a.webp"
+    },
+    {
+      "id": "davidwu-gpt-image2-prompts:aea92132c4cbeb26",
+      "title": "Emoji奶油冰淇淋",
+      "prompt": "Generate an image: Transform 【🍓】 into a cream ice cream bar, with cream flowing in curves on top of the ice cream looking delicious and appetizing, floating at a 45-degree angle in the air, chibi 3D cute style, solid color background in a matching color scheme",
+      "tags": [
+        "食物摄影",
+        "food",
+        "@ZHO_ZHO_ZHO"
+      ],
+      "image": "/showcase/wall-11.6893e3ba.webp"
+    }
+  ]
+}

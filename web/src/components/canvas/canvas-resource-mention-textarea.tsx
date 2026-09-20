@@ -52,14 +52,22 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         setActiveIndex(0);
     };
 
+    /**
+     * 光标前那段待补全的 @xxx。
+     *
+     * 不要求 @ 前面是行首或空格——中文提示词本来就不带空格，"把@" 也得能唤起菜单。
+     * 查询允许带空格，否则 "Image 1" 这种标签打到中间那个空格菜单就没了；但带空格的查询只在
+     * 它仍是某个标签的前缀时才保留，不然正常写句子会一直把菜单挂着，回车就变成插入引用而不是提交。
+     */
     const syncMention = (nextValue: string, cursor: number) => {
-        const prefix = nextValue.slice(0, cursor);
-        const match = /(^|\s)@([^\s@]*)$/.exec(prefix);
-        if (!match || !references.some((item) => item.active)) {
+        const match = /@([^@\n]{0,24})$/.exec(nextValue.slice(0, cursor));
+        const query = match?.[1] || "";
+        const spacedQueryFitsLabel = !/\s/.test(query) || references.some((item) => item.active && item.label.toLowerCase().startsWith(query.toLowerCase()));
+        if (!match || !spacedQueryFitsLabel || !references.some((item) => item.active)) {
             closeMention();
             return;
         }
-        setMention({ start: cursor - match[2].length - 1, query: match[2] });
+        setMention({ start: cursor - query.length - 1, query });
         setActiveIndex(0);
     };
 
@@ -116,6 +124,9 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
             ) : null}
             <textarea
                 {...props}
+                // 上面那层已经在画 placeholder 了。两层各画一份、换行宽度又不完全一致，叠出来就是残影。
+                placeholder={showOverlay ? undefined : props.placeholder}
+                aria-placeholder={props.placeholder}
                 ref={(node) => {
                     textareaRef.current = node;
                     if (typeof forwardedRef === "function") forwardedRef(node);

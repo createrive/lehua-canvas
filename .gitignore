@@ -13,3 +13,6 @@ data/
 web/dist/
 .wrangler/
 backup-before-*.patch
+
+# Claude Code 本机工具授权名单，含本机路径，不进仓库
+.claude/settings.local.json

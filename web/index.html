@@ -3,8 +3,24 @@
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <meta name="description" content="一个无限画布创作工具" />
+        <meta name="description" content="开源 AI 图片创作工作台：在无限画布中生成、连接和重组图片、文字与图形，让创作从单次生成变成连续推演。" />
         <link rel="icon" href="/logo.svg" />
+        <link rel="canonical" href="https://canvas.lehua.chat/" />
+
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content="无限画布" />
+        <meta property="og:url" content="https://canvas.lehua.chat/" />
+        <meta property="og:title" content="无限画布 · 让想象力突破边界" />
+        <meta property="og:description" content="开源 AI 图片创作工作台：在无限画布中生成、连接和重组图片、文字与图形，让创作从单次生成变成连续推演。" />
+        <meta property="og:image" content="https://canvas.lehua.chat/og.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:locale" content="zh_CN" />
+
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="无限画布 · 让想象力突破边界" />
+        <meta name="twitter:description" content="开源 AI 图片创作工作台：在无限画布中生成、连接和重组图片、文字与图形，让创作从单次生成变成连续推演。" />
+        <meta name="twitter:image" content="https://canvas.lehua.chat/og.png" />
         <title>无限画布</title>
         <script>
             try {
@@ -14,6 +30,10 @@
                 document.documentElement.style.colorScheme = t;
             } catch (e) {}
         </script>
+        <!-- showcase-preload:start -->
+        <link rel="preload" as="image" href="/showcase/hero-06.294ffab9.webp" fetchpriority="high" />
+        <link rel="preload" as="image" href="/showcase/hero-01.a5d8ea3a.webp" fetchpriority="high" />
+        <!-- showcase-preload:end -->
     </head>
     <body class="bg-background text-foreground antialiased">
         <div id="root"></div>

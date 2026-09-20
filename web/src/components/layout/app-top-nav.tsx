@@ -2,23 +2,32 @@ import { Menu } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 
 import { navigationTools, type NavigationToolSlug } from "@/constant/navigation-tools";
-import { AppConfigModal } from "@/components/layout/app-config-modal";
+import { useConfigStore } from "@/stores/use-config-store";
 import { MobileNavDrawer } from "@/components/layout/mobile-nav-drawer";
 import { UserStatusActions } from "@/components/layout/user-status-actions";
 import { cn } from "@/lib/utils";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
+
+/**
+ * Mounted on every page but only ever seen on demand, and it drags in antd Form/Tabs/Table plus the
+ * prompt-source editors — so it only loads once someone actually opens it.
+ */
+const AppConfigModal = lazy(() => import("@/components/layout/app-config-modal").then((module) => ({ default: module.AppConfigModal })));
 
 export function AppTopNav() {
     const { pathname } = useLocation();
     const [mobileNavOpen, setMobileNavOpen] = useState(false);
+    const isConfigOpen = useConfigStore((state) => state.isConfigOpen);
     const hideHeader = /^\/canvas\/[^/]+/.test(pathname);
+    // The homepage hero is dark in both themes, so the header rides on top of it instead of painting a bar.
+    const isHome = pathname === "/";
     const slug = pathname.split("/").filter(Boolean)[0];
     const activeToolSlug = navigationTools.some((tool) => tool.slug === slug) ? (slug as NavigationToolSlug) : undefined;
 
     return (
         <>
             {!hideHeader ? (
-                <header className="sticky top-0 z-20 h-16 shrink-0 border-b border-stone-200 bg-background/90 backdrop-blur-xl dark:border-stone-800">
+                <header className={cn("sticky top-0 z-20 h-16 shrink-0 border-b", isHome ? "home-nav border-white/10 bg-[#07060d]" : "border-stone-200 bg-background/90 backdrop-blur-xl dark:border-stone-800")}>
                     <div className="mx-auto flex h-full max-w-7xl items-stretch justify-between gap-5 px-6">
                         <div className="flex min-w-0 items-center">
                             <Link to="/" className="flex h-full shrink-0 items-center gap-2 text-sm font-semibold leading-none tracking-tight text-stone-950 transition hover:text-stone-600 dark:text-stone-100 dark:hover:text-stone-300">
@@ -50,6 +59,7 @@ export function AppTopNav() {
                                         <Link
                                             key={tool.slug}
                                             to={`/${tool.slug}`}
+                                            aria-current={active ? "page" : undefined}
                                             className={cn(
                                                 "relative flex h-16 shrink-0 items-center gap-2 text-sm leading-6 transition after:absolute after:inset-x-0 after:bottom-0 after:h-px",
                                                 active
@@ -73,7 +83,11 @@ export function AppTopNav() {
             ) : null}
 
             <MobileNavDrawer open={mobileNavOpen} activeToolSlug={activeToolSlug} onClose={() => setMobileNavOpen(false)} />
-            <AppConfigModal />
+            {isConfigOpen ? (
+                <Suspense fallback={null}>
+                    <AppConfigModal />
+                </Suspense>
+            ) : null}
         </>
     );
 }

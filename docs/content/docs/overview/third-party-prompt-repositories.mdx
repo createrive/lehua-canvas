@@ -1,15 +1,57 @@
 ---
 title: 第三方 GitHub 提示词仓库
-description: 当前已接入同步逻辑的第三方提示词仓库
+description: 提示词库的数据来源与自定义来源格式
 ---
 
 # 第三方 GitHub 提示词仓库
 
-| 地址 | 状态 |
+提示词库不再由前端逐个解析各仓库的 README，而是统一读取
+[Image Prompt Registry](https://github.com/yukkcat/image-prompts) 发布的标准 JSON。
+注册表每天由 GitHub Actions 抓取上游仓库、归一化字段并校验条目数，前端只消费产物。
+
+## 内置来源
+
+| 来源 | 上游仓库 |
 | --- | --- |
-| https://github.com/EvoLinkAI/awesome-gpt-image-2-API-and-Prompts | 已实现同步逻辑 |
-| https://github.com/ZeroLu/awesome-gpt-image | 已实现同步逻辑 |
-| https://github.com/ImgEdify/Awesome-GPT4o-Image-Prompts | 已实现同步逻辑 |
-| https://github.com/YouMind-OpenLab/awesome-gpt-image-2 | 已实现同步逻辑 |
-| https://github.com/YouMind-OpenLab/awesome-nano-banana-pro-prompts | 已实现同步逻辑 |
-| https://github.com/davidwuw0811-boop/awesome-gpt-image2-prompts | 已实现同步逻辑 |
+| Banana Prompt Quicker | https://glidea.github.io/banana-prompt-quicker/ |
+| DavidWu GPT Image 2 | https://github.com/davidwuw0811-boop/awesome-gpt-image2-prompts |
+| Freestylefly GPT Image 2 | https://github.com/freestylefly/awesome-gpt-image-2 |
+| Awesome GPT Image | https://github.com/ZeroLu/awesome-gpt-image |
+| Awesome GPT-4o | https://github.com/ImgEdify/Awesome-GPT4o-Image-Prompts |
+| YouMind GPT Image 2 | https://github.com/YouMind-OpenLab/awesome-gpt-image-2 |
+| YouMind Nano Banana Pro | https://github.com/YouMind-OpenLab/awesome-nano-banana-pro-prompts |
+
+每个来源对应 `https://raw.githubusercontent.com/yukkcat/image-prompts/main/dist/sources/<id>.json`，
+在「配置与用户偏好 → 提示词来源」里可以单独启用、停用、立即拉取或查看内容。
+
+## 拉取与缓存
+
+- 按来源分别缓存到 IndexedDB（`infinite-canvas / prompt_cache`，键为 `prompt-source:<id>`），有效期 1 小时。
+- 拉取失败时保留上一次的缓存，并在来源列表里标记「失败」，不会静默变成空列表。
+- 生产环境经 `/api/prompt-source` 边缘代理转发（白名单仅 `raw.githubusercontent.com`），失败时回退直连。
+- 封面图统一经 `/api/image-proxy` 转发。
+
+## 自定义来源
+
+「提示词来源 → 新增来源」可以接入任意返回 JSON 数组的地址，字段如下：
+
+```json
+[
+  {
+    "id": "product-photo-1",
+    "title": "产品图",
+    "prompt": "在纯白背景上生成一张专业的产品图",
+    "description": "",
+    "coverUrl": "",
+    "referenceImageUrls": [],
+    "tags": ["产品", "摄影"]
+  }
+]
+```
+
+`title` 和 `prompt` 为必填，其余可省略。`id` 缺失时按序号生成。
+
+## 版权
+
+提示词文本、示例图片与作者署名的版权归原作者所有，本项目仅做聚合与展示。
+如需商用请回到对应上游仓库确认许可。

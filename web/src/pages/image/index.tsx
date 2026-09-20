@@ -1,9 +1,10 @@
 import { ArrowLeft, ArrowRight, BookOpen, CheckSquare, ClipboardPaste, Download, FolderPlus, History, ImagePlus, LoaderCircle, PenLine, Plus, SlidersHorizontal, Sparkles, Trash2, TriangleAlert, Upload } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { App, Button, Checkbox, Drawer, Empty, Image, Input, Modal, Tag, Tooltip, Typography } from "antd";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { App, Button, Checkbox, Drawer, Empty, Image, Modal, Tag, Tooltip, Typography } from "antd";
 import localforage from "localforage";
 import { saveAs } from "file-saver";
 
+import { ImageReferenceMentionTextarea, type ImageReferenceMentionHandle } from "@/components/image-reference-mention-textarea";
 import { ImageSettingsPanel } from "@/components/image-settings-panel";
 import { ModelPicker } from "@/components/model-picker";
 import { PromptSelectDialog } from "@/components/prompts/prompt-select-dialog";
@@ -11,6 +12,7 @@ import { AssetPickerModal, type InsertAssetPayload } from "@/components/canvas/a
 import { useFileDrop } from "@/hooks/use-file-drop";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { checkerboardStyle, imageHasAlpha } from "@/lib/image-alpha";
+import { remapImageReferenceMentions } from "@/lib/image-reference-mentions";
 import { imageReferenceLabel } from "@/lib/image-reference-prompt";
 import { modelOptionLabel, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { useThemeStore } from "@/stores/use-theme-store";
@@ -90,6 +92,20 @@ export default function ImagePage() {
     const addAsset = useAssetStore((state) => state.addAsset);
     const [prompt, setPrompt] = useState("");
     const [references, setReferences] = useState<ReferenceImage[]>([]);
+    const promptRef = useRef<ImageReferenceMentionHandle>(null);
+    const mentionReferences = useMemo(() => references.map((item, index) => ({ id: item.id, label: imageReferenceLabel(index), previewUrl: item.dataUrl, name: item.name })), [references]);
+    // 编号跟着位置走，所以托盘一排序/删除，正文里的编号必须同一时刻改掉，否则它就指向别人了。
+    // 追加参考图不会挪动已有下标，那几处仍然直接 setReferences。
+    const reorderReferences = (next: ReferenceImage[]) => {
+        const remapped = remapImageReferenceMentions(
+            prompt,
+            references.map((item) => item.id),
+            next.map((item) => item.id),
+        );
+        if (remapped.value !== prompt) setPrompt(remapped.value);
+        if (remapped.broken) message.warning(`提示词里有 ${remapped.broken} 处引用的参考图已被移除，请检查`);
+        setReferences(next);
+    };
     const [results, setResults] = useState<GenerationResult[]>([]);
     const [logs, setLogs] = useState<GenerationLog[]>([]);
     const [running, setRunning] = useState(false);
@@ -556,7 +572,14 @@ export default function ImagePage() {
                                         </Button>
                                     </div>
                                 </div>
-                                <Input.TextArea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={7} placeholder="描述画面主体、风格、构图、光线和用途" />
+                                <ImageReferenceMentionTextarea
+                                    ref={promptRef}
+                                    value={prompt}
+                                    references={mentionReferences}
+                                    onChange={setPrompt}
+                                    rows={7}
+                                    placeholder={references.length ? "描述画面主体、风格、构图、光线和用途，输入 @ 引用参考图" : "描述画面主体、风格、构图、光线和用途"}
+                                />
                             </div>
 
                             <div className="min-w-0">
@@ -581,13 +604,15 @@ export default function ImagePage() {
                                 >
                                     {references.map((item, index) => (
                                         <div key={item.id} className="group relative size-20 shrink-0 overflow-hidden rounded-md border border-stone-200 dark:border-stone-800">
-                                            <img src={item.dataUrl} alt={item.name} className="size-full object-cover" />
-                                            <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">{imageReferenceLabel(index)}</span>
-                                            <ReferenceOrderButtons index={index} total={references.length} onMove={(offset) => setReferences((value) => moveListItem(value, index, offset))} />
+                                            <button type="button" className="block size-full cursor-pointer" onClick={() => promptRef.current?.insertLabel(imageReferenceLabel(index))} title={`在提示词里引用 ${imageReferenceLabel(index)}`}>
+                                                <img src={item.dataUrl} alt={item.name} className="size-full object-cover" />
+                                            </button>
+                                            <span className="pointer-events-none absolute left-1 top-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">{imageReferenceLabel(index)}</span>
+                                            <ReferenceOrderButtons index={index} total={references.length} onMove={(offset) => reorderReferences(moveListItem(references, index, offset))} />
                                             <button
                                                 type="button"
                                                 className="absolute right-1 top-1 hidden size-6 items-center justify-center rounded bg-black/60 text-white group-hover:flex"
-                                                onClick={() => setReferences((value) => value.filter((ref) => ref.id !== item.id))}
+                                                onClick={() => reorderReferences(references.filter((ref) => ref.id !== item.id))}
                                                 aria-label="移除参考图"
                                             >
                                                 <Trash2 className="size-3.5" />

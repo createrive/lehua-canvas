@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { App } from "antd";
 
 import { createModelChannel, useConfigStore } from "@/stores/use-config-store";
-import { fetchPrompts } from "@/services/api/prompts";
+import { usePromptSourceScheduler } from "@/hooks/use-prompt-source-scheduler";
 
 export function ClientRootInit({ children }: { children: ReactNode }) {
     const { message } = App.useApp();
@@ -11,6 +11,9 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
     const updateConfig = useConfigStore((state) => state.updateConfig);
     const config = useConfigStore((state) => state.config);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
+
+    // Warms every enabled source on mount, then keeps due ones fresh on the configured interval.
+    usePromptSourceScheduler();
 
     useEffect(() => {
         if (handledConfigParams.current) return;
@@ -49,17 +52,6 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
         // Ask the browser to keep this origin's storage (localStorage config + IndexedDB images)
         // persistent, so it isn't evicted under storage pressure — which was wiping saved API keys.
         void navigator.storage?.persist?.().catch(() => {});
-    }, []);
-
-    useEffect(() => {
-        const warmPrompts = () => void fetchPrompts({ pageSize: 1 }).catch(() => {});
-        const idleWindow = window as unknown as { requestIdleCallback?: Window["requestIdleCallback"]; cancelIdleCallback?: Window["cancelIdleCallback"] };
-        if (idleWindow.requestIdleCallback) {
-            const id = idleWindow.requestIdleCallback(warmPrompts, { timeout: 3000 });
-            return () => idleWindow.cancelIdleCallback?.(id);
-        }
-        const id = globalThis.setTimeout(warmPrompts, 1500);
-        return () => globalThis.clearTimeout(id);
     }, []);
 
     return <>{children}</>;

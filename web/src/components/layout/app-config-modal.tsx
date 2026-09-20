@@ -1,4 +1,6 @@
 import { App, Button, Form, Input, Modal, Progress, Select, Tabs } from "antd";
+
+import { ConfigPromptSources } from "./config-prompt-sources";
 import { CircleAlert, Cloud, Plus, RefreshCw, Trash2, Wifi } from "lucide-react";
 import { useState } from "react";
 
@@ -370,6 +372,11 @@ export function AppConfigModal() {
                                 </Form.Item>
                             </Form>
                         ),
+                    },
+                    {
+                        key: "promptSources",
+                        label: "提示词来源",
+                        children: <ConfigPromptSources />,
                     },
                     {
                         key: "webdav",
