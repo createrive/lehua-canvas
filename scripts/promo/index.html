@@ -1,0 +1,36 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>Promo</title>
+        <style>
+            html,
+            body {
+                margin: 0;
+                background: #07060d;
+            }
+        </style>
+    </head>
+    <body>
+        <canvas id="c" width="1920" height="1080"></canvas>
+        <script type="module">
+            // Frame-stepping page for render.mjs: loads the showcase by short name and exposes window.render(t).
+            import { createScene } from "./engine/scene.js";
+
+            const manifest = await (await fetch("./showcase-manifest.json")).json();
+            const load = (src) =>
+                new Promise((resolve, reject) => {
+                    const image = new Image();
+                    image.onload = () => resolve(image);
+                    image.onerror = reject;
+                    image.src = src;
+                });
+            const items = [...manifest.hero, ...manifest.wall];
+            const images = Object.fromEntries(await Promise.all(items.map(async (item) => [item.image.split("/").pop().split(".")[0], await load(item.image)])));
+            await document.fonts.ready;
+            window.render = createScene(document.getElementById("c").getContext("2d"), images);
+            window.render(0);
+            window.ready = true;
+        </script>
+    </body>
+</html>

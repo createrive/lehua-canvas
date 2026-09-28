@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 
 import { cn } from "@/lib/utils";
 import { HeroOrbit } from "./components/hero-orbit";
+import { PromoFilm } from "./components/promo-film";
 import showcase from "./showcase-manifest.json";
 
 // Covers ship with the bundle (scripts/build-home-showcase.py), so the hero paints without
@@ -20,7 +21,7 @@ const capabilities = [
 
 export default function IndexPage() {
     const navigate = useNavigate();
-    const showcaseRef = useRef<HTMLElement>(null);
+    const filmRef = useRef<HTMLElement>(null);
     const [previewIndex, setPreviewIndex] = useState(0);
     const [previewOpen, setPreviewOpen] = useState(false);
 
@@ -98,7 +99,7 @@ export default function IndexPage() {
 
                 <button
                     type="button"
-                    onClick={() => showcaseRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                    onClick={() => filmRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
                     className="relative mx-auto flex shrink-0 items-center gap-2 pb-6 text-xs text-[var(--hero-muted)] transition hover:text-[var(--hero-text)]"
                 >
                     <ChevronDown className="size-4" />
@@ -106,7 +107,11 @@ export default function IndexPage() {
                 </button>
             </section>
 
-            <section ref={showcaseRef} className="relative mx-auto max-w-6xl scroll-mt-16 px-6 py-16">
+            <section ref={filmRef} className="relative mx-auto max-w-6xl px-6 pt-16">
+                <PromoFilm />
+            </section>
+
+            <section className="relative mx-auto max-w-6xl px-6 py-16">
                 <div className="mb-8 grid gap-4 md:grid-cols-[1fr_auto_1fr] md:items-start">
                     <div />
                     <div className="max-w-2xl text-center">
