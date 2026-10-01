@@ -5,7 +5,7 @@ before a single image request could even start. This bakes the selection into th
 so the hero paints immediately.
 
 Picks are pinned by title so the landing page does not change shape on its own when the upstream
-registry reorders. Re-run this after editing HERO_PICKS / WALL_PICKS, or to refresh covers.
+registry reorders; a title the registry reuses (e.g. "插画/艺术") is pinned by its id instead. Re-run this after editing HERO_PICKS / WALL_PICKS, or to refresh covers.
 
 Requires Python 3.11+ with Pillow (`pip install pillow`). Not part of `npm run build` on purpose —
 it writes committed assets and should only run when someone intends to change them. The project has
@@ -37,9 +37,10 @@ INDEX_HTML = ROOT / "web" / "index.html"
 # Hero slots carrying the highest --depth in hero-orbit.tsx, i.e. the frames a visitor reads first.
 PRELOAD_SLOTS = (6, 1)
 
-# Hero covers sit behind the floating cards at roughly 120-220px wide; the wall renders up to ~600px.
+# Hero covers sit behind the floating cards at roughly 120-220px wide. The wall is two scrolling rows
+# of fixed height (~220px), so its covers are sized by height (with headroom) instead of by width.
 HERO_WIDTH = 480
-WALL_WIDTH = 900
+WALL_HEIGHT = 560
 WEBP_QUALITY = 80
 
 # Editorial fashion and poster work, picked by eye off a contact sheet of the registry.
@@ -62,19 +63,36 @@ HERO_PICKS = [
     "巨型游戏手柄街头 Campaign",
 ]
 
+# Two scrolling rows on the homepage: the first half is the top row, the second half the bottom one.
+# Picked by eye for colour and composition, mixing posters, ink, paper craft, 3D, fashion and surreal
+# scenes; ordered so neighbours in a row contrast in palette.
 WALL_PICKS = [
-    "唱片公司楼梯间写真人像",
-    "Logo造型创意书架",
-    "Y2K 金色时刻人像",
+    "赛博科幻桃太郎主视觉图",
+    "电商主图 - 超现实美妆产品卷发筒",
+    "davidwu-gpt-image2-prompts:4ec9599fc203d176",  # 发光线条解剖图
+    "立体浮雕风格",
+    "西楚霸王国风暗黑海报",
+    "产品营销 - 大胆色彩理论时尚大片",
+    "折叠纸雕立体书",
+    "治愈系，宇航员坐在弯弯的月亮边钓星星",
+    "月亮不睡我不睡，我是秃头小宝贝",
+    "davidwu-gpt-image2-prompts:41cfc0d1f2d127b0",  # 时尚杂志封面风格
+    "立体刺绣小鸟花枝",
+    "游戏素材 - 机械忧郁微距人像提示词",
     "剪影艺术",
-    "黑白时尚人像拼贴海报",
+    "言叶之庭春雨绿意单日历",
+    "超现实互动场景",
+    "体积激光黑场海报",
+    "水墨画风格与写实摄影的结合",
+    "冬季工作室拍摄",
+    "Q版俄罗斯套娃",
+    "awesome-gpt4o-image-prompts:6fa07c2b4bcee8d8",  # 照片涂鸦玩法
+    "2026谷雨节气唯美海报设计",
+    "东京地铁楼梯模糊快照",
+    "游泳晒太阳，西瓜汁畅饮",
+    "彼岸花丛中的红妆女子",
+    "davidwu-gpt-image2-prompts:482d9673cfee5de3",  # 插画/艺术
     "彩色矢量艺术海报",
-    "运动时尚三联 Campaign",
-    "定制Q版钥匙扣",
-    "韩系极简氛围感少女写真",
-    "Emoji簇绒地毯",
-    "社交媒体相框融合",
-    "Emoji奶油冰淇淋",
 ]
 
 BLOCKED_TAGS = {"nsfw", "cosplay", "类脑"}
@@ -87,7 +105,7 @@ def fetch_registry() -> list[dict]:
 
 
 def resolve(prompts: list[dict], titles: list[str]) -> list[dict]:
-    """Newest entry wins when a title repeats; a missing title is a hard error, not a silent gap."""
+    """Keys are titles (first entry wins when a title repeats) or ids; a missing one is a hard error."""
     by_title: dict[str, dict] = {}
     for prompt in prompts:
         if not prompt.get("coverUrl"):
@@ -95,6 +113,7 @@ def resolve(prompts: list[dict], titles: list[str]) -> list[dict]:
         if {tag.strip().lower() for tag in prompt.get("tags", [])} & BLOCKED_TAGS:
             continue
         by_title.setdefault(prompt["title"], prompt)
+        by_title.setdefault(prompt["id"], prompt)
 
     resolved, missing = [], []
     for title in titles:
@@ -141,11 +160,13 @@ def download(url: str) -> bytes:
     raise RuntimeError(f"{url} -> {last}")
 
 
-def write_cover(prompt: dict, slot: str, index: int, width: int) -> tuple[str, int]:
+def write_cover(prompt: dict, slot: str, index: int, width: int | None, height: int | None) -> tuple[str, int, int, int]:
     image = Image.open(io.BytesIO(download(prompt["coverUrl"])))
     image = image.convert("RGB")
-    if image.width > width:
+    if width and image.width > width:
         image = image.resize((width, round(image.height * width / image.width)), Image.LANCZOS)
+    if height and image.height > height:
+        image = image.resize((round(image.width * height / image.height), height), Image.LANCZOS)
 
     # Content hash in the filename lets _headers mark these immutable; regenerating a cover changes
     # the name, so browsers pick it up without a revalidation round trip on every visit.
@@ -155,15 +176,15 @@ def write_cover(prompt: dict, slot: str, index: int, width: int) -> tuple[str, i
     digest = hashlib.sha256(payload).hexdigest()[:8]
     name = f"{slot}-{index:02d}.{digest}.webp"
     (IMAGE_DIR / name).write_bytes(payload)
-    return name, len(payload)
+    return name, len(payload), image.width, image.height
 
 
-def build_slot(prompts: list[dict], slot: str, width: int) -> list[dict]:
+def build_slot(prompts: list[dict], slot: str, width: int | None = None, height: int | None = None) -> list[dict]:
     """One unreachable cover should name itself, not abort the whole regeneration."""
     def attempt(item: tuple[int, dict]):
         index, prompt = item
         try:
-            return write_cover(prompt, slot, index, width), None
+            return write_cover(prompt, slot, index, width, height), None
         except Exception as error:  # noqa: BLE001 - surfaced in the summary below
             return None, f"{prompt['title']}: {error}"
 
@@ -176,7 +197,7 @@ def build_slot(prompts: list[dict], slot: str, width: int) -> list[dict]:
         if failure or not written:
             failures.append(failure or prompt["title"])
             continue
-        name, size = written
+        name, size, image_width, image_height = written
         entries.append(
             {
                 "id": prompt["id"],
@@ -184,6 +205,8 @@ def build_slot(prompts: list[dict], slot: str, width: int) -> list[dict]:
                 "prompt": prompt["prompt"],
                 "tags": prompt.get("tags", [])[:3],
                 "image": f"/showcase/{name}",
+                "width": image_width,
+                "height": image_height,
             }
         )
         print(f"  {name}  {size / 1024:6.1f} KB  {prompt['title']}")
@@ -222,9 +245,9 @@ def main() -> None:
     print(f"registry: {len(prompts)} prompts\n")
 
     print("hero:")
-    hero = build_slot(resolve(prompts, HERO_PICKS), "hero", HERO_WIDTH)
+    hero = build_slot(resolve(prompts, HERO_PICKS), "hero", width=HERO_WIDTH)
     print("\nwall:")
-    wall = build_slot(resolve(prompts, WALL_PICKS), "wall", WALL_WIDTH)
+    wall = build_slot(resolve(prompts, WALL_PICKS), "wall", height=WALL_HEIGHT)
 
     MANIFEST.write_text(
         json.dumps({"hero": hero, "wall": wall}, ensure_ascii=False, indent=2) + "\n",

@@ -27,7 +27,7 @@ export function AppTopNav() {
     return (
         <>
             {!hideHeader ? (
-                <header className={cn("sticky top-0 z-20 h-16 shrink-0 border-b", isHome ? "home-nav border-white/10 bg-[#07060d]" : "border-stone-200 bg-background/90 backdrop-blur-xl dark:border-stone-800")}>
+                <header className={cn("sticky top-0 z-20 h-12 shrink-0 border-b", isHome ? "home-nav border-white/10 bg-[#07060d]" : "border-stone-200 bg-background/90 backdrop-blur-xl dark:border-stone-800")}>
                     <div className="mx-auto flex h-full max-w-7xl items-stretch justify-between gap-5 px-6">
                         <div className="flex min-w-0 items-center">
                             <Link to="/" className="flex h-full shrink-0 items-center gap-2 text-sm font-semibold leading-none tracking-tight text-stone-950 transition hover:text-stone-600 dark:text-stone-100 dark:hover:text-stone-300">
@@ -51,7 +51,7 @@ export function AppTopNav() {
                                 <Menu className="size-5" />
                             </button>
 
-                            <nav className="hide-scrollbar ml-8 hidden h-16 min-w-0 items-center gap-7 overflow-x-auto md:flex">
+                            <nav className="hide-scrollbar ml-8 hidden h-12 min-w-0 items-center gap-7 overflow-x-auto md:flex">
                                 {navigationTools.map((tool) => {
                                     const Icon = tool.icon;
                                     const active = tool.slug === activeToolSlug;
@@ -61,7 +61,7 @@ export function AppTopNav() {
                                             to={`/${tool.slug}`}
                                             aria-current={active ? "page" : undefined}
                                             className={cn(
-                                                "relative flex h-16 shrink-0 items-center gap-2 text-sm leading-6 transition after:absolute after:inset-x-0 after:bottom-0 after:h-px",
+                                                "relative flex h-12 shrink-0 items-center gap-2 text-sm leading-6 transition after:absolute after:inset-x-0 after:bottom-0 after:h-px",
                                                 active
                                                     ? "font-medium text-stone-950 after:bg-stone-950 dark:text-stone-100 dark:after:bg-stone-100"
                                                     : "text-stone-500 after:bg-transparent hover:text-stone-950 dark:text-stone-400 dark:hover:text-stone-100",
@@ -75,7 +75,7 @@ export function AppTopNav() {
                             </nav>
                         </div>
 
-                        <div className="my-auto flex h-9 min-w-0 items-center justify-end gap-2 justify-self-end whitespace-nowrap">
+                        <div className="my-auto flex h-8 min-w-0 items-center justify-end gap-2 justify-self-end whitespace-nowrap">
                             <UserStatusActions />
                         </div>
                     </div>

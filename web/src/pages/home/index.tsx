@@ -1,11 +1,12 @@
 import { ArrowRight, ChevronDown, Images, Share2, Sparkles, Wand2, Zap } from "lucide-react";
 import { useRef, useState } from "react";
-import { Image, Tag } from "antd";
+import { Image } from "antd";
 import { useNavigate } from "react-router-dom";
 
 import { cn } from "@/lib/utils";
 import { HeroOrbit } from "./components/hero-orbit";
 import { PromoFilm } from "./components/promo-film";
+import { ShowcaseMarquee } from "./components/showcase-marquee";
 import showcase from "./showcase-manifest.json";
 
 // Covers ship with the bundle (scripts/build-home-showcase.py), so the hero paints without
@@ -27,7 +28,7 @@ export default function IndexPage() {
 
     return (
         <main className="relative h-full overflow-y-auto bg-background text-stone-950 dark:text-stone-100">
-            <section className="home-hero relative flex min-h-[calc(100dvh-4rem)] flex-col overflow-hidden">
+            <section className="home-hero relative flex min-h-[calc(100dvh-3rem)] flex-col overflow-hidden">
                 <div
                     className="pointer-events-none absolute inset-0"
                     style={{ background: "radial-gradient(120% 80% at 70% 30%, rgba(76,58,214,0.28), transparent 60%), radial-gradient(90% 70% at 20% 90%, rgba(217,70,168,0.14), transparent 65%)" }}
@@ -111,8 +112,8 @@ export default function IndexPage() {
                 <PromoFilm />
             </section>
 
-            <section className="relative mx-auto max-w-6xl px-6 py-16">
-                <div className="mb-8 grid gap-4 md:grid-cols-[1fr_auto_1fr] md:items-start">
+            <section className="relative py-16">
+                <div className="mx-auto mb-10 grid max-w-6xl gap-4 px-6 md:grid-cols-[1fr_auto_1fr] md:items-start">
                     <div />
                     <div className="max-w-2xl text-center">
                         <h2 className="text-3xl font-semibold">沉淀每一次好结果</h2>
@@ -127,36 +128,13 @@ export default function IndexPage() {
                         <ArrowRight className="size-4" />
                     </button>
                 </div>
-                <div className="grid auto-rows-[210px] gap-4 md:grid-cols-4">
-                    {promptShowcase.map((item, index) => (
-                        <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => {
-                                setPreviewIndex(index);
-                                setPreviewOpen(true);
-                            }}
-                            className={cn(
-                                "group relative cursor-pointer overflow-hidden rounded-xl border border-stone-200 bg-stone-100 text-left dark:border-stone-800 dark:bg-stone-900",
-                                index === 0 && "md:col-span-2 md:row-span-2",
-                                index === 3 && "md:col-span-2",
-                            )}
-                        >
-                            <img src={item.image} alt={item.title} loading="lazy" decoding="async" className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]" />
-                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-4 text-white">
-                                <div className="mb-2 flex flex-wrap gap-1.5">
-                                    {item.tags.slice(0, 2).map((tag) => (
-                                        <Tag key={tag} variant="filled" className="m-0 bg-white/15 text-[11px] text-white backdrop-blur">
-                                            {tag}
-                                        </Tag>
-                                    ))}
-                                </div>
-                                <h3 className="text-sm font-medium">{item.title}</h3>
-                                <p className="mt-1 line-clamp-2 text-xs leading-5 text-white/75">{item.prompt}</p>
-                            </div>
-                        </button>
-                    ))}
-                </div>
+                <ShowcaseMarquee
+                    items={promptShowcase}
+                    onOpen={(index) => {
+                        setPreviewIndex(index);
+                        setPreviewOpen(true);
+                    }}
+                />
             </section>
 
             <Image.PreviewGroup

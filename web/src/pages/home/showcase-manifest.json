@@ -9,7 +9,9 @@
         "poster",
         "photis (Sora)"
       ],
-      "image": "/showcase/hero-00.6916c862.webp"
+      "image": "/showcase/hero-00.6916c862.webp",
+      "width": 480,
+      "height": 720
     },
     {
       "id": "freestylefly-gpt-image-2:23e8b0175874e1bb",
@@ -20,7 +22,9 @@
         "Photography & Realism",
         "UI"
       ],
-      "image": "/showcase/hero-01.a5d8ea3a.webp"
+      "image": "/showcase/hero-01.a5d8ea3a.webp",
+      "width": 480,
+      "height": 853
     },
     {
       "id": "freestylefly-gpt-image-2:cbd02d97b0731d88",
@@ -31,7 +35,9 @@
         "Photography & Realism",
         "Poster"
       ],
-      "image": "/showcase/hero-02.1928b8ad.webp"
+      "image": "/showcase/hero-02.1928b8ad.webp",
+      "width": 480,
+      "height": 714
     },
     {
       "id": "davidwu-gpt-image2-prompts:35135aaa6cc23891",
@@ -42,7 +48,9 @@
         "product",
         "@azed_ai"
       ],
-      "image": "/showcase/hero-03.416801fa.webp"
+      "image": "/showcase/hero-03.416801fa.webp",
+      "width": 480,
+      "height": 480
     },
     {
       "id": "davidwu-gpt-image2-prompts:0b918943df0962bc",
@@ -53,7 +61,9 @@
         "product",
         "@gnrlyxyz"
       ],
-      "image": "/showcase/hero-04.22f732ac.webp"
+      "image": "/showcase/hero-04.22f732ac.webp",
+      "width": 480,
+      "height": 480
     },
     {
       "id": "freestylefly-gpt-image-2:48ce32e8ec774159",
@@ -64,7 +74,9 @@
         "Photography & Realism",
         "Realistic"
       ],
-      "image": "/showcase/hero-05.9b99c234.webp"
+      "image": "/showcase/hero-05.9b99c234.webp",
+      "width": 480,
+      "height": 714
     },
     {
       "id": "freestylefly-gpt-image-2:8d23cf6c86e834a7",
@@ -75,7 +87,9 @@
         "Photography & Realism",
         "Realistic"
       ],
-      "image": "/showcase/hero-06.294ffab9.webp"
+      "image": "/showcase/hero-06.294ffab9.webp",
+      "width": 480,
+      "height": 720
     },
     {
       "id": "freestylefly-gpt-image-2:db55da3fc3098e9c",
@@ -86,7 +100,9 @@
         "Photography & Realism",
         "Realistic"
       ],
-      "image": "/showcase/hero-07.d1f5869a.webp"
+      "image": "/showcase/hero-07.d1f5869a.webp",
+      "width": 480,
+      "height": 640
     },
     {
       "id": "freestylefly-gpt-image-2:ea415bf50eb65ade",
@@ -97,7 +113,9 @@
         "Photography & Realism",
         "UI"
       ],
-      "image": "/showcase/hero-08.4143eed8.webp"
+      "image": "/showcase/hero-08.4143eed8.webp",
+      "width": 480,
+      "height": 853
     },
     {
       "id": "banana-prompt-quicker:3fc917e80e504480",
@@ -107,7 +125,9 @@
         "有趣",
         "@Anima_Labs"
       ],
-      "image": "/showcase/hero-09.b765cd54.webp"
+      "image": "/showcase/hero-09.b765cd54.webp",
+      "width": 480,
+      "height": 480
     },
     {
       "id": "freestylefly-gpt-image-2:2d86377d4cc3e6c8",
@@ -118,7 +138,9 @@
         "Posters & Typography",
         "UI"
       ],
-      "image": "/showcase/hero-10.dfd8f95c.webp"
+      "image": "/showcase/hero-10.dfd8f95c.webp",
+      "width": 480,
+      "height": 600
     },
     {
       "id": "freestylefly-gpt-image-2:a77b6cbdf6fae167",
@@ -129,7 +151,9 @@
         "Photography & Realism",
         "Realistic"
       ],
-      "image": "/showcase/hero-11.8f565aa3.webp"
+      "image": "/showcase/hero-11.8f565aa3.webp",
+      "width": 480,
+      "height": 714
     },
     {
       "id": "davidwu-gpt-image2-prompts:76a50887d8f1c2e9",
@@ -140,7 +164,9 @@
         "food",
         "@madpencil_"
       ],
-      "image": "/showcase/hero-12.4574df4c.webp"
+      "image": "/showcase/hero-12.4574df4c.webp",
+      "width": 480,
+      "height": 720
     },
     {
       "id": "freestylefly-gpt-image-2:f64f410744d9470f",
@@ -151,42 +177,164 @@
         "Posters & Typography",
         "Poster"
       ],
-      "image": "/showcase/hero-13.6fdf6d77.webp"
+      "image": "/showcase/hero-13.6fdf6d77.webp",
+      "width": 480,
+      "height": 480
     }
   ],
   "wall": [
     {
-      "id": "freestylefly-gpt-image-2:0f78540965a86402",
-      "title": "唱片公司楼梯间写真人像",
-      "prompt": "Use case: photorealistic-natural\nAsset type: cinematic portrait image, final target size 1216x1536 portrait\n\nCreate a photorealistic image of a fictional adult Korean female idol in her mid-20s, not resembling any real celebrity. Maintain a Japanese negative film look: soft overexposure, faded neutrals, low contrast, subtle grain, and imperfect snapshot framing.\n\nScene/backdrop: the back stairwell of a small record label building, with moving boxes, scuffed concrete steps, a gray metal handrail, and a pale security light. The atmosphere should feel quiet, slightly intimate, and workaday, as if caught in a private in-between moment after practice and during moving day.\n\nSubject: a Korean female idol with a naturally attractive, understated sensuality rather than overt glamour. She should feel quietly magnetic, relaxed, and a little teasing without being provocative.\n\nWardrobe/props: a slightly cropped black blazer worn casually and slightly open, over a fitted heather-gray ribbed tee that softly outlines the figure without revealing cleavage, loose khaki cargo pants sitting naturally on the waist, a thin silver chain necklace, a roll of black gaffer tape placed beside her, and one sneaker lace still half-tied. The styling should feel subtly sexier and more feminine than purely casual, but still fully modest and non-revealing.\n\nComposition/framing: tall portrait. The subject is seated on the stairs with one knee slightly raised and one leg relaxed lower on the step, leaning back lightly with one hand braced behind her on the stair for support. The other hand is near her half-tied sneaker, as if she has just paused while tying it. Her blazer falls naturally along the body, her posture creating a soft, elegant silhouette. Her head is tilted up toward the camera with a calm, slightly sultry, self-possessed expression. The pose should feel candid yet subtly alluring, natural rather than staged.\n\nLighting/mood: flat stairwell light, understated backstage realism, soft grain, muted tones, gentle highlight bloom, and a quiet intimate mood. Keep the image photorealistic, restrained, and cinematic, with no excessive glamour and no nudity.\n\nAdd small white handwriting signature text \"BubbleBrain\" on the bottom right corner.\n\n--2:3",
+      "id": "freestylefly-gpt-image-2:68519a9eca55c68c",
+      "title": "赛博科幻桃太郎主视觉图",
+      "prompt": "[中文]\n设计虚构动画的钥匙视觉图。主题是「科幻桃太郎」。设计有魅力的角色、背景、标志和宣传语，以一幅美丽插画的形式完成，让世界观在一张图中传达出来。\n\n[English]\nDesign a key visual for a fictional animation. The theme is \"Sci-Fi Momotaro\". Design charming characters, backgrounds, logos, and promotional slogans, completed in the form of a beautiful illustration, allowing the worldview to be conveyed in a single image.",
       "tags": [
         "gpt-image-2",
-        "Photography & Realism",
-        "UI"
+        "Brand & Logos",
+        "Illustration"
       ],
-      "image": "/showcase/wall-00.635a5747.webp"
+      "image": "/showcase/wall-00.c709c7e7.webp",
+      "width": 396,
+      "height": 560
     },
     {
-      "id": "davidwu-gpt-image2-prompts:670671cd97404156",
-      "title": "Logo造型创意书架",
-      "prompt": "Take a photo of a modern bookshelf whose design is inspired by the shape of [LOGO]. The bookshelf is made of smooth, interconnected curves forming multiple sections of varying sizes. The overall material is smooth matte black metal with wooden shelves inside the curves. Soft warm LED light strips outline the inner curve contours. The bookshelf is mounted on a neutral-toned wall, displaying colorful books, small green plants, and minimalist art pieces. The overall atmosphere is creative, elegant, and slightly futuristic.",
+      "id": "youmind-nano-banana-pro:ed42801a49a8d067",
+      "title": "电商主图 - 超现实美妆产品卷发筒",
+      "prompt": "影棚产品摄影，从后方拍摄一位留着 {argument name=\"hair color\" default=\"浅棕色\"} 波浪/卷发的人，发型呈现出蓬松的大卷，视角从后脑勺延伸至肩膀。多个相同的 {argument name=\"product\" default=\"上传照片中的产品\"} 管体像超大号魔术贴卷发筒一样插入头发中，散布在头部的各个卷发之间，大约可见 3-4 个管体，营造出一种趣味且超现实的“产品即卷发筒”概念。人物穿着一件纯 {argument name=\"shirt color\" default=\"绿色\"} 的立领上衣/衬衫。背景为平整、纯色的柔和橄榄绿影棚背景，与服装的色调相呼应。均匀柔和的影棚布光，阴影极少，呈现干净的商业美妆摄影质感，色调略微去饱和并带有暖色调。构图居中且为竖构图，从中肩部向上紧凑裁剪，不露脸，仅展示后脑勺和头发。照片级真实感，高端美妆/化妆品广告风格，长宽比 3:4。",
       "tags": [
-        "产品展示图",
-        "product",
+        "nano-banana-pro",
+        "电商主图",
+        "Maddox"
+      ],
+      "image": "/showcase/wall-01.32d494eb.webp",
+      "width": 418,
+      "height": 560
+    },
+    {
+      "id": "davidwu-gpt-image2-prompts:4ec9599fc203d176",
+      "title": "发光线条解剖图",
+      "prompt": "A digital illustration depicting a [SUBJECT], whose structure is outlined by a set of glowing, clean, and pure blue lines. The scene is set against a dark background to highlight the form and features of the [SUBJECT]. A specific part, such as [PART], is emphasized with a red glow to indicate the importance or special significance of that area. The overall style is both educational and visually appealing, designed as if it were an advanced imaging technology.",
+      "tags": [
+        "动漫/插画",
+        "illustration",
         "@umesh_ai"
       ],
-      "image": "/showcase/wall-01.9bf00bc8.webp"
+      "image": "/showcase/wall-02.90b60e9e.webp",
+      "width": 560,
+      "height": 560
     },
     {
-      "id": "freestylefly-gpt-image-2:99a0b871c9047c4f",
-      "title": "Y2K 金色时刻人像",
-      "prompt": "candid portrait of a beautiful young blonde woman, 21 years old, glowing sun-kissed skin, wearing a baby pink velour tracksuit and butterfly clips in her hair, smiling brightly at the camera, golden hour warm light, palm trees, y2k aesthetic, glossy lips",
+      "id": "awesome-gpt4o-image-prompts:f9fa4f23b7a548a0",
+      "title": "立体浮雕风格",
+      "prompt": "将附图人物转换成立体镂空纸雕艺术风格。画面洁净，纸面平滑柔和。\n\n画面中心：人物，古风装扮\n\n背景：拱形纸雕，多层层叠，远近不同造型，柔和的光影从背景传来，将视觉引导到人物。整个画面有镂空纸雕边框。\n\n风格：中国风立体纸雕艺术风格，利用分层切割和拼贴手法，塑造出具有强烈空间感与层次感的画面。\n\n元素：融入古典中式元素；有繁茂盛开的花卉；远处是连绵树木；天空中有飞鸟点缀。\n\n色彩：以鲜艳透明的橙、白为主调，鲜明且富有张力。",
+      "tags": [
+        "gpt4o",
+        "balconychy(贝壳里奇)"
+      ],
+      "image": "/showcase/wall-03.0ed139ef.webp",
+      "width": 373,
+      "height": 560
+    },
+    {
+      "id": "freestylefly-gpt-image-2:9a72c24f2fd76561",
+      "title": "西楚霸王国风暗黑海报",
+      "prompt": "竖版国风暗黑海报，黑色纯背景，中央巨大的中文标题字，占据画面大部分空间，字体为粗粝做旧的米白色石刻/旧纸质感，带明显颗粒、磨损、裂痕与噪点；整体构图层次丰富，强烈黑白金红对比，东方审美，神秘、压抑、欲望与审判感并存 电影海报质感 高级平面设计，极致细节 纸张纹理 印章落款 小字标语，4K",
       "tags": [
         "gpt-image-2",
-        "Photography & Realism",
-        "UI"
+        "Posters & Typography",
+        "Poster"
       ],
-      "image": "/showcase/wall-02.0c075a7a.webp"
+      "image": "/showcase/wall-04.11e10239.webp",
+      "width": 373,
+      "height": 560
+    },
+    {
+      "id": "youmind-gpt-image-2:ad630a36fa9532de",
+      "title": "产品营销 - 大胆色彩理论时尚大片",
+      "prompt": "创作一张 9:16 竖屏、超写实、大胆且视觉冲击力极强的时尚编辑摄影作品，主角是一位美丽的年轻美国女性，年龄约在 25 岁左右。\n\n重要构图要求：这位女性非常靠近镜头，是画面的主导元素。她占据图像高度的大约 70–80%。采用中全景到四分之三身体的取景范围，确保她的面部清晰可见且细节丰富。背景必须保持可见但处于次要地位。切勿将人物放置在远离镜头的位置。\n\n她自信地站在一个充满活力、极具现代感的建筑环境中，周围充斥着极高饱和度、引人注目的色彩——电光钴蓝、鲜艳的热粉色、强烈的橙色、明亮的绿松石色和丰富的紫色。这些色彩应显得大胆、明亮且富有冲击力，具有强烈的视觉对比度，绝对没有任何暗淡或柔和的色调。\n\n她的服装是一套精致的高级时装造型，专门与环境进行色彩协调：大胆的钴蓝色和鲜艳的橙色点缀，搭配考究的剪裁、有趣的面料纹理和微妙的奢华风格。服装应在视觉上与多彩的环境互动，同时保持优雅和可穿性。\n\n相机角度：戏剧性的略微低角度时尚视角，相机位置大约在臀部高度，相对靠近主体，微微向上仰拍。使用 35mm 镜头的美学效果，以营造强大的编辑视角，同时保持她的面部和身体比例自然。\n\n姿势：自信且充满动感，身体略微侧转，一侧肩膀更靠近相机，一条腿自然向前，一只手随意地与周围的建筑结构互动，下巴微微抬起，眼神自信地直视镜头。\n\n创造强烈的从前景到背景的景深：女性对焦清晰并主导画面，而她身后的彩色建筑形状则稍微柔和一些。添加一个鲜艳的前景元素，部分进入画面边缘，以创造深度和更不寻常的构图。\n\n光线应具有戏剧性和色彩感：强烈的温暖阳光混合着鲜艳的蓝色和粉色反射光，在她的头发、衣服和皮肤上形成色彩斑斓的高光。阴影深邃但自然，高光明亮且呈镜面反射，对比度丰富。\n\n这张图片应在滚动浏览时立即吸引注意力——大胆的色彩、美丽的面孔、有力的姿势、不寻常的构图以及高端时尚编辑的能量。\n\n超逼真的皮肤质感，可见的自然毛孔，根根分明的发丝，逼真的眼睛，真实的面料，物理准确的光线，清晰的细节，高动态范围，高端全画幅相机摄影，电影般的景深，丰富的对比度，极其鲜艳的色彩分级，奢华时尚杂志的品质。",
+      "tags": [
+        "gpt-image-2",
+        "产品营销",
+        "Cherry"
+      ],
+      "image": "/showcase/wall-05.290f12c2.webp",
+      "width": 313,
+      "height": 560
+    },
+    {
+      "id": "davidwu-gpt-image2-prompts:c75cb66ae28d8ebc",
+      "title": "折叠纸雕立体书",
+      "prompt": "Multi-layered folding paper-cut pop-up book, placed on a desk, with a clean background to highlight the subject. The book presents a three-dimensional pop-up book style, in 3:2 landscape ratio. The opened pages depict the scene of [Demon Child Nezha Battling Ao Bing], with all elements finely foldable and assemblable, presenting a realistic and delicate paper-folding texture. The composition uniformly uses a frontal perspective, with an overall visual style that is dreamy and beautiful, colorful and splendid, full of fantastical and vivid storytelling atmosphere.",
+      "tags": [
+        "动漫/插画",
+        "illustration",
+        "@dotey"
+      ],
+      "image": "/showcase/wall-06.7ba59e5c.webp",
+      "width": 840,
+      "height": 560
+    },
+    {
+      "id": "banana-prompt-quicker:e3cf022cbef06ce9",
+      "title": "治愈系，宇航员坐在弯弯的月亮边钓星星",
+      "prompt": "一个宇航员坐在弯弯的月亮边缘，手里拿着鱼竿。鱼钩垂在下方的云层中，钓起了一颗发光的星星。氛围孤独而宁静。Lofi Hip Hop 视觉美学。",
+      "tags": [
+        "有趣",
+        "@songguoxiansen"
+      ],
+      "image": "/showcase/wall-07.6b12b4f3.webp",
+      "width": 1026,
+      "height": 560
+    },
+    {
+      "id": "banana-prompt-quicker:3facfded68b19556",
+      "title": "月亮不睡我不睡，我是秃头小宝贝",
+      "prompt": "一只熊猫戴着墨镜，手里拿着保温杯（里面泡着枸杞）。背景是深夜的霓虹灯城市。熊猫身边的霓虹灯牌写着：“月亮不睡我不睡，我是秃头小宝贝”。",
+      "tags": [
+        "有趣",
+        "@songguoxiansen"
+      ],
+      "image": "/showcase/wall-08.062c4d45.webp",
+      "width": 1026,
+      "height": 560
+    },
+    {
+      "id": "davidwu-gpt-image2-prompts:41cfc0d1f2d127b0",
+      "title": "时尚杂志封面风格",
+      "prompt": "A beautiful woman wearing a pink cheongsam (qipao), with an exquisite floral headpiece, her hair adorned with colorful flowers, and an elegant white lace collar around her neck. One of her hands is gently holding several large butterflies. The overall shooting style presents a high-definition detailed texture, similar to a fashion magazine cover design, with the text \"FASHION DESIGN\" placed at the top center of the photo. The background uses a simple solid light gray to highlight the main subject.",
+      "tags": [
+        "海报设计",
+        "poster",
+        "@dotey"
+      ],
+      "image": "/showcase/wall-09.b991cc13.webp",
+      "width": 373,
+      "height": 560
+    },
+    {
+      "id": "freestylefly-gpt-image-2:6aac0cf87a32e631",
+      "title": "立体刺绣小鸟花枝",
+      "prompt": "精致立体刺绣风插画，浅浮雕纤维艺术效果，纯净「蚕丝白 + 奶白」底色，细腻丝线质感。画面为数只小鸟停在蜿蜒花枝上，周围点缀粉白、浅桃、珊瑚粉、淡金色花朵与叶片，构图轻盈雅致、留白充足。鸟儿羽毛以奶白、浅蓝、淡粉、浅金丝线刺绣表现，花枝纤细自然，花朵层层叠线，整体呈现高级手工刺绣、丝线堆绣、柔和光影、细节丰富、温柔清新的艺术效果。",
+      "tags": [
+        "gpt-image-2",
+        "Illustration & Art",
+        "Illustration"
+      ],
+      "image": "/showcase/wall-10.58617613.webp",
+      "width": 420,
+      "height": 560
+    },
+    {
+      "id": "youmind-nano-banana-pro:23430a5507eb9054",
+      "title": "游戏素材 - 机械忧郁微距人像提示词",
+      "prompt": "{\n  \"vibe_title_en\": \"Mechanical Melancholy\",\n  \"master_prompt\": \"极致特写微距人像。主角是一位忧郁的神童，画面紧凑地聚焦于脸部的一侧。一个高度精细、具有实体质感的黄铜钟表机械装置，带有罗马数字刻度，如破碎的面罩般弯曲覆盖在额头和眉骨上，部分遮挡了头部上方，但露出一只充满表现力且悲伤的眼睛。眼睛反射着温暖、布满尘埃的环境光。主角的手指沾染着深色墨水和石墨痕迹，正轻柔地触碰一只悬停在脸颊附近的超写实金色机械蜂鸟。他们身穿一件厚重华丽的红黑相间立领夹克，饰有金线刺绣。温暖的定向伦勃朗光线穿透密集、充满尘埃的空气，照亮漂浮的微尘。使用 Hasselblad H6D-100c 拍摄，配备 120mm 微距镜头，光圈 f/2.8，极浅景深将背景虚化为柔和的橄榄灰色。Kodak Portra 400 胶片模拟效果，皮肤毛孔细节极度丰富，金属具有真实的物理重量感，电影级明暗对照法，纯粹的摄影超现实主义。\",\n  \"meta\": {\n    \"intent\": \"摄影超现实主义，情感微距人像\",\n    \"priorities\": \"微观细节，触觉真实感，电影级暖光，模拟胶片质感\",\n    \"device_profile\": \"Hasselblad H6D-100c 搭配 120mm 微距镜头\"\n  },\n  \"frame\": {\n    \"aspect\": \"3:4\",\n    \"composition\": \"极致特写微距，聚焦于一只眼睛和脸部侧面，填满画面\",\n    \"layout\": \"非中心构图，焦点在可见的眼睛上，钟表机械在顶部边缘淡入深度散景，手指从底部进入画面\",\n    \"camera_angle\": \"正面平视，亲密的眼平视角\",\n    \"tilt_roll_degrees\": \"0\"\n  },\n  \"subject\": {\n    \"gender\": \"女性\",\n    \"identity\": \"忧郁的神童\",\n    \"demographics\": \"普世特征，年轻却背负重担\",\n    \"face\": \"苍白，皮肤毛孔细节极度丰富，一只眼睛可见，展现出强烈的悲伤专注，上半脸部分被黄铜钟表机构覆盖\",\n    \"hair\": \"向后梳理出画框，处于焦外\",\n    \"body\": \"仅可见肩膀和颈部，穿着厚重的结构化面料\",\n    \"expression\": \"悲伤的专注，沉重的情感分量，内在的忧郁\",\n    \"pose\": \"头部静止，双手抬至脸部附近，沾满墨水的手指细腻地与一只小型金色机械鸟互动\"\n  },\n  \"wardrobe_accessories\": {\n    \"garments\": [\n      {\n        \"item\": \"立领夹克\",\n        \"material\": \"厚织锦缎\",\n        \"color\": \"深绯红色与黑色\",\n        \"fit\": \"结构化，剪裁合体\"\n      }\n    ],\n    \"accessories\": [\n      {\n        \"item\": \"带罗马数字刻度的破碎钟表面罩\",\n        \"color\": \"做旧黄铜与金色\",\n        \"material\": \"机加工金属，玻璃\",\n        \"brand_style\": \"前卫制表工艺，实用特效道具\"\n      },\n      {\n        \"item\": \"机械蜂鸟\",\n        \"color\": \"金色\",\n        \"material\": \"抛光黄铜与微型齿轮\",\n        \"brand_style\": \"工匠动态珠宝\"\n      }\n    ]\n  },\n  \"environment\": {\n    \"setting\": \"一个隐秘、布满灰尘的钟表匠工作室或神童的避难所\",\n    \"surfaces\": \"柔和、暗淡的橄榄灰色背景，完全虚化\",\n    \"depth\": \"极浅景深，模糊虹膜焦平面后方毫米处的一切\",\n    \"atmosphere\": \"温暖、厚重、充满尘埃的空气，伴有被照亮的漂浮微粒\",\n    \"lens_interaction\": \"柔和的光学暗角，微距压缩感\"\n  },\n  \"lighting\": {\n    \"key\": \"温暖的定向伦勃朗光照射在可见的眼睛和脸颊上\",\n    \"fill\": \"微妙的银色反光以保留钟表机械中的阴影细节\",\n    \"rim\": \"柔和的金色背光突出漂浮的尘埃微粒和机械鸟的边缘\",\n    \"shadows\": \"深邃的电影级明暗对照，丰富的黑色\",\n    \"color_temperature\": \"暖色调（约 3200K - 4000K）\",\n    \"sensor_flare\": \"无，高度控制的影棚布光\"\n  },\n  \"camera\": {\n    \"lens_type\": \"微距定焦\",\n    \"focal_length\": \"120mm\",\n    \"aperture\": \"f/2.8\",\n    \"focus\": \"锐利对焦于可见眼睛的虹膜和沾墨指尖\",\n    \"sensor_format\": \"中画幅\",\n    \"perspective_distortion\": \"零畸变，高压缩感\"\n  },\n  \"post_processing\": {\n    \"color\": \"柔和、浓郁的宝石色调，与温暖的黄铜和苍白的肤色形成对比\",\n    \"tonality\": \"高对比度，高光部分呈现胶片般的柔和过渡\",\n    \"texture\": \"Kodak Portra 400 颗粒感，有机瑕疵，微观皮肤纹理\",\n    \"digital_sharpening\": \"无，纯粹的光学锐度\",\n    \"chromatic_aberration\": \"由于微距镜头特性，黄铜齿轮边缘有非常轻微的色差紫边\"\n  },\n  \"negative_specifications\": [\n    \"霓虹灯\",\n    \"数字绘画\",\n    \"插画\",\n    \"CGI\",\n    \"塑料皮肤\",\n    \"平光\",\n    \"广角镜头\",\n    \"全身像\",\n    \"陈词滥调的咖啡馆\",\n    \"现代办公室\"\n  ]\n}",
+      "tags": [
+        "nano-banana-pro",
+        "游戏素材",
+        "timedoctor.eth"
+      ],
+      "image": "/showcase/wall-11.f3f650d0.webp",
+      "width": 418,
+      "height": 560
     },
     {
       "id": "banana-prompt-quicker:91c79527b1d1ef5c",
@@ -196,18 +344,160 @@
         "有趣",
         "@umesh_ai"
       ],
-      "image": "/showcase/wall-03.aaa618fa.webp"
+      "image": "/showcase/wall-12.9ced8d48.webp",
+      "width": 560,
+      "height": 560
     },
     {
-      "id": "freestylefly-gpt-image-2:0dfcddb0440e967f",
-      "title": "黑白时尚人像拼贴海报",
-      "prompt": "{\n  \"prompt\": \"Vertical poster collage design, beige background, four stacked horizontal rounded rectangles containing black and white cinematic portraits of the same young woman wearing sunglasses in different stylish poses. Foreground features a full-color high-quality cutout of the woman on the left side, wearing a pink mauve fitted shirt, black pants, sunglasses, confident cool pose, modern fashion editorial style, soft studio lighting, ultra realistic, premium magazine aesthetic, depth and shadow effects, clean minimal layout, 2:3 aspect ratio.\",\n  \"aspect_ratio\": \"2:3\"\n}",
+      "id": "freestylefly-gpt-image-2:c75d3f1f5bcd6914",
+      "title": "言叶之庭春雨绿意单日历",
+      "prompt": "[中文]\n生成一张言叶之庭2026年4月19日单日日历\n\n[English]\nGenerate a single-day calendar for The Garden of Words on April 19, 2026",
       "tags": [
         "gpt-image-2",
-        "Photography & Realism",
+        "Other Use Cases",
+        "Creative"
+      ],
+      "image": "/showcase/wall-13.2388d7b8.webp",
+      "width": 398,
+      "height": 560
+    },
+    {
+      "id": "davidwu-gpt-image2-prompts:b17ef6d19c7a5b1e",
+      "title": "超现实互动场景",
+      "prompt": "A pencil sketch depicting a scene of [Subject 1] interacting with [Subject 2], where [Subject 2] is rendered in a realistic full-color style, creating a surreal contrast with the hand-drawn sketch style of [Subject 1] and the background.",
+      "tags": [
+        "动漫/插画",
+        "illustration",
+        "@umesh_ai"
+      ],
+      "image": "/showcase/wall-14.16d60071.webp",
+      "width": 560,
+      "height": 560
+    },
+    {
+      "id": "freestylefly-gpt-image-2:f7c2599681e9284c",
+      "title": "体积激光黑场海报",
+      "prompt": "从全黑剧场开始，像切标本一样用六片真实体积激光把空间分层。光面必须有明确起点、透视和薄雾中的厚度，人物站在交汇点，透明道具折射出一小束异色光扇。构图沿左下至右上的对角线推进，脸只用一道克制边光揭示；标题与其中一片光面共享透视，小字留在纯黑负空间。每次替换主题与角色时，不得退化成夜店模板、HUD、霓虹城市或无物理来源的光线。",
+      "tags": [
+        "gpt-image-2",
+        "Posters & Typography",
         "Poster"
       ],
-      "image": "/showcase/wall-04.3b498be6.webp"
+      "image": "/showcase/wall-15.224a3b51.webp",
+      "width": 448,
+      "height": 560
+    },
+    {
+      "id": "banana-prompt-quicker:07dbb95a9c8b97ce",
+      "title": "水墨画风格与写实摄影的结合",
+      "prompt": "水墨画风格与写实摄影的结合。云雾缭绕的深山悬崖边，有一座摇摇欲坠的古老木质茶馆。茶馆门口挂着一副巨大的对联，随风飘扬。上联写：“进门不问人间事”，下联写：“喝茶只谈山海经”。横批是一块斑驳的牌匾：“神仙也得排队”。",
+      "tags": [
+        "有趣",
+        "@songguoxiansen"
+      ],
+      "image": "/showcase/wall-16.ab72cca5.webp",
+      "width": 1026,
+      "height": 560
+    },
+    {
+      "id": "banana-prompt-quicker:8b912ebe8ab8fc8b",
+      "title": "冬季工作室拍摄",
+      "prompt": "一个电影冬季美容编辑肖像，一个女人戴着蓬松白色人造毛乌纱卡帽、露肩蓬松白色毛大衣、白色手套，以及层层叠叠的珍珠项链。柔和发光皮肤、光滑裸唇、轻微玫瑰色脸颊。框架中大雪——空中锐利雪花，一些前景/背景散景。深炭灰工作室背景。照明：相机左侧45°温暖主光，右侧柔和填充，微妙凉轮廓/背光使毛发光环和雪闪耀。手臂轻轻折叠，优雅姿势，自信目光略微偏离镜头。超现实、高端杂志外观，毛和珍珠的清晰微细节，8k照片现实，浅景深、光滑渐变、无苛刻阴影。垂直4:5构图，主体居中。",
+      "tags": [
+        "生活",
+        "@NanoBanana_labs"
+      ],
+      "image": "/showcase/wall-17.36340a38.webp",
+      "width": 451,
+      "height": 560
+    },
+    {
+      "id": "davidwu-gpt-image2-prompts:6208ef0f7750c111",
+      "title": "Q版俄罗斯套娃",
+      "prompt": "Transform the person in the image into cute chibi Russian nesting dolls, five in total from large to small, placed on an elegant wooden table, landscape 3:2 ratio",
+      "tags": [
+        "3D/手办/潮玩",
+        "3d_cute",
+        "@ZHO_ZHO_ZHO"
+      ],
+      "image": "/showcase/wall-18.9b2477bf.webp",
+      "width": 840,
+      "height": 560
+    },
+    {
+      "id": "awesome-gpt4o-image-prompts:6fa07c2b4bcee8d8",
+      "title": "照片涂鸦玩法",
+      "prompt": "用蓝色画笔画一些可爱的涂鸦与画面主体产生互动，可以是人物也可以是动物或者其他东西，生成 2:3 图片，笔触的质感强一些",
+      "tags": [
+        "gpt4o",
+        "藏师傅"
+      ],
+      "image": "/showcase/wall-19.39b9c287.webp",
+      "width": 373,
+      "height": 560
+    },
+    {
+      "id": "freestylefly-gpt-image-2:e7866fdc6672f827",
+      "title": "2026谷雨节气唯美海报设计",
+      "prompt": "[中文]\n生成一张2026年谷雨节气的海报\n\n[English]\nGenerate a poster for the Guyu solar term in 2026",
+      "tags": [
+        "gpt-image-2",
+        "Posters & Typography",
+        "Poster"
+      ],
+      "image": "/showcase/wall-20.252d4e1f.webp",
+      "width": 373,
+      "height": 560
+    },
+    {
+      "id": "banana-prompt-quicker:e885b37be45932e0",
+      "title": "东京地铁楼梯模糊快照",
+      "prompt": "一张模糊、高颗粒的快照，在东京地铁楼梯间拍摄，充满运动、湿度和原始的城市能量。空气感觉厚重且荧光，头顶管灯投射出冷绿蓝色的色调。胶片颗粒、色差和镜头畸变增加了触觉的混乱感——一个瞬间悬挂在中途奔跑中。\n\n在中心，一个年轻女子穿着系结的白衬衫和短格子裙，被捕捉在中途台阶上。她的运动模糊，裙子微微张开，头发被运动扫过。焦点在彼女和背景之间漂移，给镜头一种梦幻的迷失感，仿佛通过记忆或肾上腺素看到的。\n\n她的表情将整个框架连在一起——眼睛睁开，嘴唇微微分开，脸颊潮红，仿佛在警觉和脆弱之间。没有摆姿的意识，只有本能——一个从时间中偷来的时刻。\n\n周围，通勤者模糊成剪影，走廊狭窄而回荡，墙壁反射出刺眼的荧光眩光。构图感觉意外却完美：倾斜、紧急、亲密。\n\n氛围是电光石火且怀旧的，混合青春、运动和转瞬即逝的情感，像一个发烧梦中的片段或烧入胶片的残像——不是电影式的，而是超现实的，那种只有一次性相机摄影才能捕捉的：活生生、不完美且痛苦地真实。",
+      "tags": [
+        "有趣",
+        "@cheerselflin"
+      ],
+      "image": "/showcase/wall-21.b8926644.webp",
+      "width": 422,
+      "height": 560
+    },
+    {
+      "id": "banana-prompt-quicker:b7007c88e4526451",
+      "title": "游泳晒太阳，西瓜汁畅饮",
+      "prompt": "一个巨大西瓜的剖面图。红色的果肉实际上是一个装满红色水的游泳池。黑色的西瓜籽是游泳圈。微缩的小人在西瓜皮上游泳和晒太阳。夏日氛围。",
+      "tags": [
+        "有趣",
+        "@songguoxiansen"
+      ],
+      "image": "/showcase/wall-22.c91e2ca9.webp",
+      "width": 1026,
+      "height": 560
+    },
+    {
+      "id": "freestylefly-gpt-image-2:9644294ac4ffb309",
+      "title": "彼岸花丛中的红妆女子",
+      "prompt": "异质感oc，绝美红妆女子，位于彼岸花丛中，张力。 唐琬《钗头凤·世情薄》 世情薄，人情恶，雨送黄昏花易落。晓风干，泪痕残。欲笺心事，独语斜阑。难，难，难！",
+      "tags": [
+        "gpt-image-2",
+        "Scenes & Storytelling",
+        "Scenes"
+      ],
+      "image": "/showcase/wall-23.a8cd0784.webp",
+      "width": 448,
+      "height": 560
+    },
+    {
+      "id": "davidwu-gpt-image2-prompts:482d9673cfee5de3",
+      "title": "插画/艺术",
+      "prompt": "参考图是角色人设图，为参考图的少女绘制一副日系唯美奇幻风格插画。 【构图】这是一个宏大的中景日系奇幻插画构图，画面中心是完全保留了完整细节的可爱少女，她站立在无边的、如镜面般平滑的水面中心。天空呈现出高饱和度的粉紫与深蓝交织，一条耀眼的蓝色巨型流星划破天际，配合着边缘发光的瑰丽层云。女孩处于背光状态，形成一个暗调但依然清晰可辨其服装和紫色明亮眼眸的剪影，被流星和星空的边缘光细腻勾勒，她微微仰头，一只手轻轻张开。下方的水面完美、对称地反射出整个壮丽的星空、流星、云彩，以及女孩清晰的倒影，点缀着微小的发光点，营造出天人合一、空灵静谧的唯美梦境意境。 【日系唯美奇幻风格说明】该风格以高饱和度的粉紫冷暖色调交织出浩瀚星空，并辅以壮丽的流星与边缘发光的层云作为视觉奇观；画面巧妙利用“天空之镜”般的完美水面反射，将宏大的宇宙背景与孤独静立的人物剪影相融合，通过极具电影感的光影渲染与高对比度的表现手法，营造出一种空灵、静谧且带有超现实宿命感的梦境氛围。 【要求】生成图片的比例9:16，分辨率 4k。",
+      "tags": [
+        "插画/艺术",
+        "illustration",
+        "freestylefly"
+      ],
+      "image": "/showcase/wall-24.dbc6eb6b.webp",
+      "width": 315,
+      "height": 560
     },
     {
       "id": "davidwu-gpt-image2-prompts:73475cb40a568e8d",
@@ -218,72 +508,9 @@
         "poster",
         "@michaelrabone"
       ],
-      "image": "/showcase/wall-05.909d0693.webp"
-    },
-    {
-      "id": "freestylefly-gpt-image-2:72ba187b05e705de",
-      "title": "运动时尚三联 Campaign",
-      "prompt": "Cinematic sports fashion collage, 3-panel layout, top panel large hero shot of a female tennis athlete sitting confidently on an oversized tilted tennis racket, deep green luxury court backdrop, reflective glossy floor, bold oversized typography “PRECISION” in background, dramatic editorial lighting, ultra-clean composition, high-fashion athletic aesthetic.\n\nBottom left panel: close-up portrait of the athlete with glowing skin, minimal makeup, soft light, text “FOCUS” and “FUEL” placed subtly.\n\nBottom right panel: full-body crouched pose holding racket, strong posture, text “DISCIPLINE DRIVES DOMINANCE”, grid-based layout lines, premium sports branding feel.\n\nConsistent color grading, dark green and white palette, sharp details, cinematic shadows, luxury campaign style, 1:1 aspect ratio.",
-      "tags": [
-        "gpt-image-2",
-        "Photography & Realism",
-        "Poster"
-      ],
-      "image": "/showcase/wall-06.2e3ae005.webp"
-    },
-    {
-      "id": "davidwu-gpt-image2-prompts:59e19706d51d39f6",
-      "title": "定制Q版钥匙扣",
-      "prompt": "A close-up photo showing a cute and colorful keychain held in a person's hand. The keychain is designed in a chibi style of [reference image]. The keychain is made of soft rubber material with thick black outlines, connected to a small silver key ring, with a neutral-toned background.",
-      "tags": [
-        "3D/手办/潮玩",
-        "3d_cute",
-        "@azed_ai"
-      ],
-      "image": "/showcase/wall-07.4d2ab15b.webp"
-    },
-    {
-      "id": "freestylefly-gpt-image-2:38b2d03f3256502b",
-      "title": "韩系极简氛围感少女写真",
-      "prompt": "[中文]\n9:16 竖版 — 杂志人像，单一主体  柔和的黑色迷雾滤镜，微妙的薄雾，柔和的高光泛光，柔和的色调  极简的室内空间，干净的背景，轻微的纹理  年轻韩国女性，淡妆，自然的皮肤纹理  服装：贴身的罗纹针织上衣或柔软的吊带背心叠穿在宽松衬衫下，搭配高腰短裤或裙子；面料轻微贴合身体曲线，柔软自然，无暴露元素  头发：略显凌乱，自然的蓬松度  姿势：坐在地板上，一条腿弯曲，另一条腿放松，身体微微倾斜，肩膀不对称，头部倾斜  构图：主体略微偏离中心，存在留白  表情：平静，略显疏离，自然的嘴唇  光线：柔和的侧光，温和的阴影衰减  氛围：低调，安静，通过自然的身体线条展现微妙的性感，放松且非摆拍  画质：细腻颗粒，轻微的柔和感，写实外观\n\n[English]\n9:16 vertical — editorial portrait, single subject  soft black mist filter, subtle haze, gentle highlight bloom, muted tones  minimal indoor space, clean background, slight texture  young Korean woman, minimal makeup, natural skin texture  outfit: fitted ribbed knit top or soft camisole layered under a loose shirt, paired with high-waisted shorts or skirt; fabric slightly clings to body shape, soft and natural, no revealing elements  hair: slightly messy, natural volume  pose: sitting on floor with one leg bent and the other relaxed, body slightly leaning, shoulders not aligned, head tilted  composition: subject slightly off-center, negative space present  expression: calm, slightly distant, natural lips  lighting: soft side light, gentle shadow falloff  mood: understated, quiet, subtly sensual through natural body lines, relaxed and unposed  quality: fine grain, slight softness, realistic look",
-      "tags": [
-        "gpt-image-2",
-        "Photography & Realism",
-        "UI"
-      ],
-      "image": "/showcase/wall-08.97464084.webp"
-    },
-    {
-      "id": "davidwu-gpt-image2-prompts:3d914f9348c9cc0f",
-      "title": "Emoji簇绒地毯",
-      "prompt": "Create an image showing a colorful, hand-tufted rug in the shape of the 🦖 emoji, laid on a minimalist floor background. The rug design is bold and playful, with a soft fluffy texture and thick-lined details. Shot from above with natural lighting, the overall style has a slightly quirky DIY aesthetic. Vibrant colors, cartoonish outlines, tactile and cozy material — similar to handmade tufted art rugs.",
-      "tags": [
-        "产品展示图",
-        "product",
-        "@gizakdag"
-      ],
-      "image": "/showcase/wall-09.15ac02af.webp"
-    },
-    {
-      "id": "banana-prompt-quicker:1696f5c764d5a997",
-      "title": "社交媒体相框融合",
-      "prompt": "根据所附照片创建一个风格化的3D Q版人物角色，准确保留人物的面部特征和服装细节。角色的左手比心（手指上方有红色爱心元素），姿势俏皮地坐在一个巨大的Instagram相框边缘，双腿悬挂在框外。相框顶部显示用户名『Beauty』，四周漂浮着社交媒体图标（点赞、评论、转发）。",
-      "tags": [
-        "有趣",
-        "@dotey"
-      ],
-      "image": "/showcase/wall-10.569cb00a.webp"
-    },
-    {
-      "id": "davidwu-gpt-image2-prompts:aea92132c4cbeb26",
-      "title": "Emoji奶油冰淇淋",
-      "prompt": "Generate an image: Transform 【🍓】 into a cream ice cream bar, with cream flowing in curves on top of the ice cream looking delicious and appetizing, floating at a 45-degree angle in the air, chibi 3D cute style, solid color background in a matching color scheme",
-      "tags": [
-        "食物摄影",
-        "food",
-        "@ZHO_ZHO_ZHO"
-      ],
-      "image": "/showcase/wall-11.6893e3ba.webp"
+      "image": "/showcase/wall-25.0ec99c76.webp",
+      "width": 373,
+      "height": 560
     }
   ]
 }
