@@ -6,6 +6,8 @@ export type SessionInfo = {
     username?: string;
     role?: SessionRole;
     isRoot?: boolean;
+    /** 服务端绑了 D1 和 R2，生图记录可以多端同步。 */
+    sync?: boolean;
 };
 
 export type ManagedUser = {

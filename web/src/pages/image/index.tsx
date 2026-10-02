@@ -10,6 +10,7 @@ import { ModelPicker } from "@/components/model-picker";
 import { PromptSelectDialog } from "@/components/prompts/prompt-select-dialog";
 import { AssetPickerModal, type InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
 import { useFileDrop } from "@/hooks/use-file-drop";
+import { useSession } from "@/hooks/use-session";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { checkerboardStyle, imageHasAlpha } from "@/lib/image-alpha";
 import { remapImageReferenceMentions } from "@/lib/image-reference-mentions";
@@ -20,9 +21,10 @@ import { nanoid } from "nanoid";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
 import { createEditTask, createGenerationTask, imageRequestBatches, imageResultSlotCount, imageTaskTimeoutMessage, pollImageTask, supportsImageBackground, type GeneratedImageItem, type ImageGenerationTask } from "@/services/api/image";
 import { useUnloadGuard } from "@/hooks/use-unload-guard";
-import { deleteStoredImages, fetchImageBlob, getImageBlob, resolveImageUrl, storeGeneratedImage, uploadImage } from "@/services/image-storage";
+import { deleteStoredImages, fetchImageBlob, getImageBlob, storeGeneratedImage, uploadImage } from "@/services/image-storage";
 import { useAssetStore } from "@/stores/use-asset-store";
 import type { ReferenceImage } from "@/types/image";
+import { ensureLocalImage, pushImageLog, pushImageLogDeletes, resolveSyncedImage, syncImageLogs } from "./image-log-sync";
 
 type GeneratedImage = {
     id: string;
@@ -35,6 +37,8 @@ type GeneratedImage = {
     mimeType?: string;
     /** Background mode this image was requested with, so the card can flag a cutout that never happened. */
     requestedBackground?: string;
+    /** 别的设备同步来、云端原图又已过 3 天：本机只剩缩略图可看。 */
+    originalExpired?: boolean;
 };
 
 type GenerationResult = {
@@ -67,6 +71,8 @@ type GenerationLog = {
     tasks?: GenerationLogTask[];
     images: GeneratedImage[];
     thumbnails: string[];
+    /** 从云端拉下来的记录才有：服务端写入时间，用来推算云端原图和缩略图还在不在。 */
+    syncedAt?: number;
 };
 
 type GenerationLogConfig = Pick<AiConfig, "model" | "imageModel" | "quality" | "imageBackground" | "imageReference" | "size" | "count">;
@@ -90,6 +96,7 @@ export default function ImagePage() {
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
     const addAsset = useAssetStore((state) => state.addAsset);
+    const syncEnabled = Boolean(useSession().data?.sync);
     const [prompt, setPrompt] = useState("");
     const [references, setReferences] = useState<ReferenceImage[]>([]);
     const promptRef = useRef<ImageReferenceMentionHandle>(null);
@@ -134,6 +141,17 @@ export default function ImagePage() {
     useEffect(() => {
         void refreshLogs();
     }, []);
+
+    // 多端同步：打开本页、切回本页时自动拉取别的设备的新记录，顺带补传上次没传完的。
+    useEffect(() => {
+        if (!syncEnabled) return;
+        const syncWhenVisible = () => {
+            if (document.visibilityState === "visible") syncLogs();
+        };
+        syncLogs();
+        document.addEventListener("visibilitychange", syncWhenVisible);
+        return () => document.removeEventListener("visibilitychange", syncWhenVisible);
+    }, [syncEnabled]);
 
     // 离开本页时把在跑的轮询停掉。不停的话，这些请求会脱离组件继续跑，而再回到本页时
     // activeLogIdsRef 是全新的，同一条记录又会另起一路——两路都跑完，同一张图会被存两份。
@@ -213,7 +231,7 @@ export default function ImagePage() {
             return;
         }
 
-        const snapshot = buildRequestSnapshot();
+        const snapshot = await buildRequestSnapshot();
         if (!snapshot) return;
 
         setElapsedMs(0);
@@ -443,6 +461,7 @@ export default function ImagePage() {
     const deleteSelectedLogs = () => {
         const imageKeys = logs.filter((log) => selectedLogIds.includes(log.id)).flatMap((log) => log.images.map((image) => image.storageKey).filter((key): key is string => Boolean(key)));
         void Promise.all([deleteStoredImages(imageKeys), ...selectedLogIds.map((id) => logStore.removeItem(id))]).then(refreshLogs);
+        if (syncEnabled) void pushImageLogDeletes(selectedLogIds);
         if (previewLog && selectedLogIds.includes(previewLog.id)) {
             setPreviewLog(null);
             setResults([]);
@@ -452,8 +471,18 @@ export default function ImagePage() {
     };
 
     const saveLog = async (log: GenerationLog) => {
-        await logStore.setItem(log.id, serializeLog(log));
+        const stored = serializeLog(log);
+        await logStore.setItem(log.id, stored);
         await refreshLogs();
+        // 只推出了结果的记录：生成中的推过去，别的设备会拿它自己的渠道配置接着轮询这个任务。
+        if (syncEnabled && log.status !== "生成中") void pushImageLog(stored);
+    };
+
+    const syncLogs = () => {
+        if (!syncEnabled) return;
+        void syncImageLogs().then((changed) => {
+            if (changed) void refreshLogs();
+        });
     };
 
     const refreshLogs = async () => {
@@ -466,7 +495,8 @@ export default function ImagePage() {
         setPreviewLog(log);
         setLogsOpen(false);
         setPrompt(log.prompt);
-        setReferences(log.references || []);
+        // 本机和云端都已没有这张参考图时（同步来的记录超过 30 天），留在托盘里只会是一格空白。
+        setReferences((log.references || []).filter((item) => item.dataUrl));
         if (log.config.imageModel || log.model) updateConfig("imageModel", log.config.imageModel || log.model);
         if (log.config.quality) updateConfig("quality", log.config.quality);
         if (log.config.imageBackground) updateConfig("imageBackground", log.config.imageBackground);
@@ -478,7 +508,7 @@ export default function ImagePage() {
         setResults(log.status === "生成中" ? [...images, ...Array.from({ length: Math.max(0, log.imageCount - images.length) }, () => ({ id: nanoid(), status: "pending" as const }))] : images);
     };
 
-    const buildRequestSnapshot = () => {
+    const buildRequestSnapshot = async () => {
         const text = prompt.trim();
         if (!text) {
             message.error("请输入生图提示词");
@@ -489,7 +519,14 @@ export default function ImagePage() {
             openConfigDialog(true);
             return null;
         }
-        return { text, config: { ...effectiveConfig, model, count: "1" }, references: [...references] };
+        try {
+            // 别的设备同步来的记录，托盘里放的是云端缩略图，发请求前换回原图。
+            const resolved = await Promise.all(references.map(async (item) => ({ ...item, dataUrl: await ensureLocalImage(item.dataUrl, item.storageKey) })));
+            return { text, config: { ...effectiveConfig, model, count: "1" }, references: resolved };
+        } catch (error) {
+            message.error(`参考图读取失败：${error instanceof Error ? error.message : "请移除后重试"}`);
+            return null;
+        }
     };
 
     /**
@@ -497,7 +534,7 @@ export default function ImagePage() {
      * Midjourney 一次出四张，但重试只补这一个位置，所以多出来的图会被丢掉——和以前一致。
      */
     const retryResult = async (index: number) => {
-        const snapshot = buildRequestSnapshot();
+        const snapshot = await buildRequestSnapshot();
         if (!snapshot) return;
         setPreviewLog(null);
         setResults((value) => updateResultAt(value, index, { status: "pending", error: undefined, image: undefined }));
@@ -549,7 +586,13 @@ export default function ImagePage() {
                                     <h1 className="text-2xl font-semibold text-stone-950 dark:text-stone-100">生图工作台</h1>
                                 </div>
                                 <div className="flex shrink-0 gap-2 lg:hidden">
-                                    <Button icon={<History className="size-4" />} onClick={() => setLogsOpen(true)}>
+                                    <Button
+                                        icon={<History className="size-4" />}
+                                        onClick={() => {
+                                            setLogsOpen(true);
+                                            syncLogs();
+                                        }}
+                                    >
                                         记录
                                     </Button>
                                     <Button icon={<SlidersHorizontal className="size-4" />} onClick={() => setSettingsOpen(true)}>
@@ -737,11 +780,25 @@ function ResultImageCard({
     onDownload: (image: GeneratedImage, index: number) => void | Promise<void>;
     onSaveAsset: (image: GeneratedImage, index: number) => void;
 }) {
+    const { message } = App.useApp();
     const themeName = useThemeStore((state) => state.theme);
     const [hasAlpha, setHasAlpha] = useState<boolean | undefined>(undefined);
+    const [originalUrl, setOriginalUrl] = useState("");
     // Same best-effort caveat as the canvas: `background: transparent` is a request, not a guarantee,
     // and a failed cutout comes back as a plain RGB file with nothing in the response to say so.
     const missingTransparency = image.requestedBackground === "transparent" && hasAlpha === false;
+
+    // 别的设备同步来的图，这里先显示云端缩略图；点开大图、下载、加入参考图、添加到素材时才去取原图，取回后存进本机。
+    // 本机自己的图 ensureLocalImage 原样返回，行为和以前一样。
+    const runWithOriginal = async (action?: (image: GeneratedImage, index: number) => void | Promise<void>) => {
+        try {
+            const url = await ensureLocalImage(image.dataUrl, image.storageKey);
+            if (url !== image.dataUrl) setOriginalUrl(url);
+            await action?.({ ...image, dataUrl: url }, index);
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "原图读取失败");
+        }
+    };
 
     useEffect(() => {
         let active = true;
@@ -757,7 +814,20 @@ function ResultImageCard({
     return (
         <div className="overflow-hidden rounded-lg border border-stone-200 bg-background dark:border-stone-800">
             <div className="relative" style={hasAlpha === true ? checkerboardStyle(themeName) : undefined}>
-                <Image src={image.dataUrl} alt={`生成结果 ${index + 1}`} className="aspect-square object-cover" />
+                {image.dataUrl ? (
+                    <Image
+                        src={originalUrl || image.dataUrl}
+                        alt={`生成结果 ${index + 1}`}
+                        className="aspect-square object-cover"
+                        preview={{
+                            onOpenChange: (open) => {
+                                if (open && !image.originalExpired) void runWithOriginal();
+                            },
+                        }}
+                    />
+                ) : (
+                    <div className="flex aspect-square items-center justify-center text-sm text-stone-500 dark:text-stone-400">图片已过期</div>
+                )}
                 {missingTransparency ? (
                     <Tooltip title="这次请求要求了透明背景，但返回的图片没有透明通道——模型没能把主体抠出来。换更简单的单一主体，或去掉提示词里的环境光/背景描述后重试。">
                         <div className="pointer-events-auto absolute left-2 top-2 z-10 flex h-7 items-center gap-1 rounded-full border border-stone-200 bg-white/90 px-2 text-[11px] font-medium text-stone-600 shadow-sm backdrop-blur-md dark:border-stone-700 dark:bg-stone-900/90 dark:text-stone-300">
@@ -774,20 +844,25 @@ function ResultImageCard({
                     </span>
                     <span>{formatBytes(image.bytes)}</span>
                     <span>{formatDuration(image.durationMs)}</span>
+                    {image.originalExpired ? (
+                        <Tooltip title="云端原图只保留 3 天，现在只有生成它的设备上还有原图">
+                            <span className="text-amber-600 dark:text-amber-400">原图已过期</span>
+                        </Tooltip>
+                    ) : null}
                 </div>
                 <div className="grid min-w-0 grid-cols-3 gap-2">
                     <Tooltip title="添加到素材">
-                        <Button className={RESULT_ACTION_BUTTON_CLASS} size="small" icon={<FolderPlus className="size-3.5" />} onClick={() => void onSaveAsset(image, index)}>
+                        <Button className={RESULT_ACTION_BUTTON_CLASS} size="small" icon={<FolderPlus className="size-3.5" />} disabled={image.originalExpired} onClick={() => void runWithOriginal(onSaveAsset)}>
                             添加到素材
                         </Button>
                     </Tooltip>
                     <Tooltip title="加入参考图">
-                        <Button className={RESULT_ACTION_BUTTON_CLASS} size="small" icon={<PenLine className="size-3.5" />} onClick={() => void onEdit(image, index)}>
+                        <Button className={RESULT_ACTION_BUTTON_CLASS} size="small" icon={<PenLine className="size-3.5" />} disabled={image.originalExpired} onClick={() => void runWithOriginal(onEdit)}>
                             加入参考图
                         </Button>
                     </Tooltip>
                     <Tooltip title="下载">
-                        <Button className={RESULT_ACTION_BUTTON_CLASS} size="small" icon={<Download className="size-3.5" />} onClick={() => void onDownload(image, index)}>
+                        <Button className={RESULT_ACTION_BUTTON_CLASS} size="small" icon={<Download className="size-3.5" />} disabled={image.originalExpired} onClick={() => void runWithOriginal(onDownload)}>
                             下载
                         </Button>
                     </Tooltip>
@@ -915,7 +990,7 @@ function LogCard({ log, selected, active, onSelectedChange, onClick }: { log: Ge
                         {thumbnails.length ? (
                             <div className="mt-2 flex gap-1 overflow-hidden">
                                 {thumbnails.map((image, index) => (
-                                    <img key={`${log.id}-${index}`} src={image} alt="" className="size-8 shrink-0 rounded-md object-cover" />
+                                    <img key={`${log.id}-${index}`} src={image} alt="" loading="lazy" className="size-8 shrink-0 rounded-md object-cover" />
                                 ))}
                             </div>
                         ) : null}
@@ -967,16 +1042,17 @@ async function readStoredLogs() {
 }
 
 async function normalizeLog(log: Partial<GenerationLog>): Promise<GenerationLog> {
+    // 本机没有的图（别的设备同步来的）退到云端缩略图，原图要等用到时才取。
     const references = await Promise.all(
         (log.references || []).map(async (item) => ({
             ...item,
-            dataUrl: await resolveImageUrl(item.storageKey, item.dataUrl),
+            dataUrl: (await resolveSyncedImage(item, log.syncedAt)).dataUrl,
         })),
     );
     const images = await Promise.all(
         (log.images || []).map(async (item) => ({
             ...item,
-            dataUrl: await resolveImageUrl(item.storageKey, item.dataUrl),
+            ...(await resolveSyncedImage(item, log.syncedAt)),
         })),
     );
     const config = normalizeLogConfig(log);
@@ -999,6 +1075,7 @@ async function normalizeLog(log: Partial<GenerationLog>): Promise<GenerationLog>
         tasks: log.tasks,
         images,
         thumbnails: images.map((image) => image.dataUrl).filter(Boolean),
+        syncedAt: log.syncedAt,
     };
 }
 

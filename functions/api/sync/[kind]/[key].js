@@ -1,0 +1,39 @@
+import { json } from "../../../../functions-shared/auth.js";
+
+// 生图记录里的原图和缩略图，只给生成设备以外的设备取用。
+// 用户名一律取自会话，不信任路径；桶上按前缀配过期：img/ 3 天，thumb/ 30 天。
+const KINDS = new Set(["img", "thumb"]);
+const KEY_PATTERN = /^[\w-]{1,64}$/;
+const MAX_BYTES = 50 * 1024 * 1024;
+
+function objectKey({ env, params, data }) {
+    const kind = String(params.kind);
+    const key = String(params.key);
+    if (!env.SYNC || !data.session || !KINDS.has(kind) || !KEY_PATTERN.test(key)) return "";
+    return `${kind}/${data.session.username}/${key}`;
+}
+
+export async function onRequestGet(context) {
+    const key = objectKey(context);
+    if (!key) return json({ error: "未开启云端同步" }, 404);
+    const object = await context.env.SYNC.get(key);
+    if (!object) return json({ error: "原图已过期，仅保留在生成设备上" }, 404);
+    // 同一个 key 的内容永远不变，浏览器可以放心长期缓存；private 防止被共享缓存留存。
+    return new Response(object.body, {
+        headers: { "content-type": object.httpMetadata?.contentType || "application/octet-stream", "cache-control": "private, max-age=31536000, immutable" },
+    });
+}
+
+export async function onRequestPut(context) {
+    const { request, env } = context;
+    const key = objectKey(context);
+    if (!key) return json({ error: "未开启云端同步" }, 404);
+    const contentType = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    if (!contentType.startsWith("image/")) return json({ error: "只支持图片" }, 415);
+
+    const bytes = await request.arrayBuffer();
+    if (!bytes.byteLength) return json({ error: "上传内容为空" }, 400);
+    if (bytes.byteLength > MAX_BYTES) return json({ error: "图片超过 50MB" }, 413);
+    await env.SYNC.put(key, bytes, { httpMetadata: { contentType } });
+    return json({ ok: true });
+}
