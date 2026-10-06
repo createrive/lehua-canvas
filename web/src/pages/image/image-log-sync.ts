@@ -1,16 +1,18 @@
 import localforage from "localforage";
 
-import { downloadSyncImage, fetchSyncedImageLogs, pushSyncedImageLogs, syncImageUrl, uploadSyncImage } from "@/services/api/image-sync";
-import { deleteStoredImages, getImageBlob, resolveImageUrl, setImageBlob } from "@/services/image-storage";
+import { downloadSyncImage, fetchSyncedImageLogs, isSyncImageUrl, pushSyncedImageLogs, syncImageUrl, uploadSyncImage } from "@/services/api/image-sync";
+import { resizeImage } from "@/lib/image-utils";
+import { deleteStoredImages, getImageBlob, getImageThumbBlob, resolveImageThumbUrl, resolveImageUrl, setImageBlob } from "@/services/image-storage";
 
 /** 同步只关心记录里这几个字段，完整类型留在页面里。 */
 type SyncLog = { id: string; images?: { storageKey?: string }[]; references?: { storageKey?: string }[]; syncedAt?: number };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-// 和 R2 桶上按前缀配的生命周期规则保持一致：原图 3 天、缩略图 30 天。
+// 和 R2 桶上按前缀配的生命周期规则保持一致：原图和预览图 3 天、缩略图 30 天。
 const ORIGINAL_TTL_MS = 3 * DAY_MS;
 const THUMB_TTL_MS = 30 * DAY_MS;
-const THUMB_SIZE = 512;
+// 预览图给结果网格和点开的大图用，手机全屏后还能放大约两倍；缩略图（512px）直接用本机列表小图那份。
+const PREVIEW_SIZE = 2560;
 // 拉取时往回多取一分钟，兜住边缘节点之间的时钟差和写入先后；重复取到的记录按 id 覆盖，没有副作用。
 const PULL_OVERLAP_MS = 60 * 1000;
 
@@ -53,19 +55,26 @@ export function syncImageLogs() {
 }
 
 /**
- * 本机有原图就用本机的。没有的（别的设备同步来的）退到云端缩略图，超过 30 天连缩略图也没了；
- * originalExpired 标出云端原图是否已过 3 天，界面据此置灰下载等按钮。
+ * 本机有原图就大图、小图都用本机的。没有的（别的设备同步来的）：dataUrl 3 天内是云端预览图，之后退到缩略图；
+ * thumbUrl 是云端缩略图，超过 30 天两者都没了。originalExpired 标出云端原图是否已过 3 天，界面据此置灰下载等按钮。
  */
 export async function resolveSyncedImage(item: { dataUrl: string; storageKey?: string }, syncedAt?: number) {
     const dataUrl = await resolveImageUrl(item.storageKey, item.dataUrl);
-    if (dataUrl || !item.storageKey || !syncedAt) return { dataUrl, originalExpired: false };
+    if (dataUrl || !item.storageKey || !syncedAt) return { dataUrl, thumbUrl: dataUrl, originalExpired: false };
     const age = Date.now() - syncedAt;
-    return { dataUrl: age < THUMB_TTL_MS ? syncImageUrl("thumb", item.storageKey) : "", originalExpired: age >= ORIGINAL_TTL_MS };
+    const thumbUrl = age < THUMB_TTL_MS ? syncImageUrl("thumb", item.storageKey) : "";
+    const originalExpired = age >= ORIGINAL_TTL_MS;
+    return { dataUrl: originalExpired ? thumbUrl : syncImageUrl("preview", item.storageKey), thumbUrl, originalExpired };
 }
 
-/** 云端缩略图换成本机原图：本机已有就直接用，否则从云端取回存进本机，之后不再依赖云端。 */
+/** 记录列表小图：本机有原图就用本机 512px 缩略图（第一次用到时生成），否则退到云端缩略图或记录里存的地址。 */
+export async function resolveLogThumbUrl(item: { dataUrl: string; storageKey?: string }, syncedAt?: number) {
+    return (item.storageKey && (await resolveImageThumbUrl(item.storageKey))) || (await resolveSyncedImage(item, syncedAt)).thumbUrl;
+}
+
+/** 云端预览图 / 缩略图换成本机原图：本机已有就直接用，否则从云端取回存进本机，之后不再依赖云端。 */
 export async function ensureLocalImage(dataUrl: string, storageKey?: string) {
-    if (!storageKey || !dataUrl.startsWith(syncImageUrl("thumb", ""))) return dataUrl;
+    if (!storageKey || !isSyncImageUrl(dataUrl)) return dataUrl;
     return (await resolveImageUrl(storageKey)) || setImageBlob(storageKey, await downloadSyncImage(storageKey));
 }
 
@@ -74,9 +83,11 @@ async function uploadLog(log: SyncLog) {
     for (const key of keys) {
         const blob = uploadedKeys.has(key) ? null : await getImageBlob(key);
         if (!blob) continue;
-        // 缩略图生成失败不该卡住整条记录，别的设备那边只是少一张缩略图。
-        const thumbnail = await createThumbnail(blob).catch(() => null);
-        if (thumbnail) await uploadSyncImage("thumb", key, thumbnail);
+        // 缩略图、预览图生成失败不该卡住整条记录，别的设备那边只是少一张小图。
+        const thumb = await getImageThumbBlob(key).catch(() => null);
+        if (thumb) await uploadSyncImage("thumb", key, thumb);
+        const preview = await resizeImage(blob, PREVIEW_SIZE).catch(() => null);
+        if (preview) await uploadSyncImage("preview", key, preview);
         await uploadSyncImage("img", key, blob);
         uploadedKeys.add(key);
     }
@@ -128,19 +139,4 @@ async function pull() {
     }
     await stateStore.setItem("cursor", cursor);
     return changed;
-}
-
-async function createThumbnail(blob: Blob) {
-    const bitmap = await createImageBitmap(blob);
-    const scale = Math.min(1, THUMB_SIZE / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("缩略图生成失败");
-    context.imageSmoothingQuality = "high";
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    // WebP 保留透明通道；不支持 WebP 编码的浏览器会自动退回 PNG。
-    return new Promise<Blob>((resolve, reject) => canvas.toBlob((result) => (result ? resolve(result) : reject(new Error("缩略图生成失败"))), "image/webp", 0.82));
 }

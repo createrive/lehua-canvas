@@ -1,8 +1,8 @@
 import { json } from "../../../../functions-shared/auth.js";
 
-// 生图记录里的原图和缩略图，只给生成设备以外的设备取用。
-// 用户名一律取自会话，不信任路径；桶上按前缀配过期：img/ 3 天，thumb/ 30 天。
-const KINDS = new Set(["img", "thumb"]);
+// 生图记录里的原图、预览图（长边 2560）和缩略图（长边 512），只给生成设备以外的设备取用。
+// 用户名一律取自会话，不信任路径；桶上按前缀配过期：img/ 和 preview/ 3 天，thumb/ 30 天。
+const KINDS = new Set(["img", "preview", "thumb"]);
 const KEY_PATTERN = /^[\w-]{1,64}$/;
 const MAX_BYTES = 50 * 1024 * 1024;
 

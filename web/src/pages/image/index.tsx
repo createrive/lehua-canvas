@@ -24,7 +24,7 @@ import { useUnloadGuard } from "@/hooks/use-unload-guard";
 import { deleteStoredImages, fetchImageBlob, getImageBlob, storeGeneratedImage, uploadImage } from "@/services/image-storage";
 import { useAssetStore } from "@/stores/use-asset-store";
 import type { ReferenceImage } from "@/types/image";
-import { ensureLocalImage, pushImageLog, pushImageLogDeletes, resolveSyncedImage, syncImageLogs } from "./image-log-sync";
+import { ensureLocalImage, pushImageLog, pushImageLogDeletes, resolveLogThumbUrl, resolveSyncedImage, syncImageLogs } from "./image-log-sync";
 
 type GeneratedImage = {
     id: string;
@@ -39,6 +39,8 @@ type GeneratedImage = {
     requestedBackground?: string;
     /** 别的设备同步来、云端原图又已过 3 天：本机只剩缩略图可看。 */
     originalExpired?: boolean;
+    /** 同步来的图的云端 512px 缩略图，预览图加载不到时兜底；本机的图就是原图本身。 */
+    thumbUrl?: string;
 };
 
 type GenerationResult = {
@@ -70,7 +72,6 @@ type GenerationLog = {
     /** 还没取回结果的上游任务。存下来，刷新后才追得回这次已经付过钱的生成。 */
     tasks?: GenerationLogTask[];
     images: GeneratedImage[];
-    thumbnails: string[];
     /** 从云端拉下来的记录才有：服务端写入时间，用来推算云端原图和缩略图还在不在。 */
     syncedAt?: number;
 };
@@ -80,6 +81,8 @@ type GenerationLogConfig = Pick<AiConfig, "model" | "imageModel" | "quality" | "
 type UpdateAiConfig = <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
 
 const LOG_STORE_KEY = "infinite-canvas:image_generation_logs";
+// 记录列表一次只渲染这么多条，每天上百条记录全铺出来，光列表小图就够卡。
+const LOG_PAGE_SIZE = 50;
 const RESULT_ACTION_BUTTON_CLASS = "min-w-0 px-1.5 [&_.ant-btn-icon]:shrink-0 [&>span:last-child]:min-w-0 [&>span:last-child]:truncate";
 const logStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_generation_logs" });
 
@@ -366,7 +369,6 @@ export default function ImagePage() {
                 tasks: stillPending.length ? stillPending : undefined,
                 status: stillPending.length ? "生成中" : images.length ? "成功" : "失败",
                 images,
-                thumbnails: images.map((image) => image.dataUrl).filter(Boolean),
                 successCount: images.length,
                 failCount: Math.max(0, log.imageCount - images.length - pendingSlots),
                 durationMs: Date.now() - log.createdAt,
@@ -382,10 +384,11 @@ export default function ImagePage() {
         }
     };
 
-    const resumePendingLogs = (items: GenerationLog[]) => {
+    const resumePendingLogs = async (items: GenerationLog[]) => {
         let restoredResults = false;
-        for (const log of items) {
-            if (log.status !== "生成中" || !log.tasks?.length || activeLogIdsRef.current.has(log.id)) continue;
+        for (const pending of items) {
+            if (pending.status !== "生成中" || !pending.tasks?.length || activeLogIdsRef.current.has(pending.id)) continue;
+            const log = await resolveLogImages(pending);
             // items 是按时间倒序的，所以画面上铺的是最近那一条；更早的记录照样在后台取回结果。
             if (!restoredResults) {
                 restoredResults = true;
@@ -491,7 +494,8 @@ export default function ImagePage() {
         return nextLogs;
     };
 
-    const previewGenerationLog = async (log: GenerationLog) => {
+    const previewGenerationLog = async (target: GenerationLog) => {
+        const log = await resolveLogImages(target);
         setPreviewLog(log);
         setLogsOpen(false);
         setPrompt(log.prompt);
@@ -788,7 +792,7 @@ function ResultImageCard({
     // and a failed cutout comes back as a plain RGB file with nothing in the response to say so.
     const missingTransparency = image.requestedBackground === "transparent" && hasAlpha === false;
 
-    // 别的设备同步来的图，这里先显示云端缩略图；点开大图、下载、加入参考图、添加到素材时才去取原图，取回后存进本机。
+    // 别的设备同步来的图，网格和点开的大图都用云端预览图；下载、加入参考图、添加到素材时才去取原图，取回后存进本机。
     // 本机自己的图 ensureLocalImage 原样返回，行为和以前一样。
     const runWithOriginal = async (action?: (image: GeneratedImage, index: number) => void | Promise<void>) => {
         try {
@@ -815,16 +819,9 @@ function ResultImageCard({
         <div className="overflow-hidden rounded-lg border border-stone-200 bg-background dark:border-stone-800">
             <div className="relative" style={hasAlpha === true ? checkerboardStyle(themeName) : undefined}>
                 {image.dataUrl ? (
-                    <Image
-                        src={originalUrl || image.dataUrl}
-                        alt={`生成结果 ${index + 1}`}
-                        className="aspect-square object-cover"
-                        preview={{
-                            onOpenChange: (open) => {
-                                if (open && !image.originalExpired) void runWithOriginal();
-                            },
-                        }}
-                    />
+                    // 宽度要强制撑满：antd 的外框最多只有图片本身那么宽，图比格子小时右边会空一块。
+                    // fallback 兜住预览图上线前就同步过来、云端只有缩略图的记录。
+                    <Image src={originalUrl || image.dataUrl} fallback={image.thumbUrl} width="100%" alt={`生成结果 ${index + 1}`} className="aspect-square object-cover" />
                 ) : (
                     <div className="flex aspect-square items-center justify-center text-sm text-stone-500 dark:text-stone-400">图片已过期</div>
                 )}
@@ -936,6 +933,7 @@ function LogPanel({
 }) {
     const allSelected = Boolean(logs.length) && selectedLogIds.length === logs.length;
     const toggleAll = () => onSelectedLogIdsChange(allSelected ? [] : logs.map((log) => log.id));
+    const [visibleCount, setVisibleCount] = useState(LOG_PAGE_SIZE);
 
     return (
         <>
@@ -957,7 +955,7 @@ function LogPanel({
                 </Button>
             </div>
             <div className="space-y-3">
-                {logs.map((log) => (
+                {logs.slice(0, visibleCount).map((log) => (
                     <LogCard
                         key={log.id}
                         log={log}
@@ -967,14 +965,36 @@ function LogPanel({
                         onClick={() => onPreviewLog(log)}
                     />
                 ))}
+                {logs.length > visibleCount ? (
+                    <Button block onClick={() => setVisibleCount((count) => count + LOG_PAGE_SIZE)}>
+                        显示更多（还有 {logs.length - visibleCount} 条）
+                    </Button>
+                ) : null}
                 {!logs.length ? <div className="flex min-h-48 items-center justify-center rounded-lg border border-dashed border-stone-300 text-center text-sm text-stone-500 dark:border-stone-700">暂无生成记录</div> : null}
             </div>
         </>
     );
 }
 
+/** 列表小图按需解析：只有渲染出来的卡片才去读缩略图，本机的第一次还要从原图生成一张。 */
+function LogThumb({ image, syncedAt }: { image: GeneratedImage; syncedAt?: number }) {
+    const [src, setSrc] = useState("");
+
+    useEffect(() => {
+        let active = true;
+        void resolveLogThumbUrl(image, syncedAt).then((url) => {
+            if (active) setSrc(url);
+        });
+        return () => {
+            active = false;
+        };
+    }, [image.storageKey, image.dataUrl, syncedAt]);
+
+    return src ? <img src={src} alt="" loading="lazy" className="size-8 shrink-0 rounded-md object-cover" /> : <span className="size-8 shrink-0 rounded-md bg-stone-100 dark:bg-stone-800" />;
+}
+
 function LogCard({ log, selected, active, onSelectedChange, onClick }: { log: GenerationLog; selected: boolean; active: boolean; onSelectedChange: (checked: boolean) => void; onClick: () => void }) {
-    const thumbnails = (log.thumbnails || []).filter(Boolean).slice(0, 4);
+    const thumbnails = log.images.slice(0, 4);
 
     return (
         <button
@@ -990,7 +1010,7 @@ function LogCard({ log, selected, active, onSelectedChange, onClick }: { log: Ge
                         {thumbnails.length ? (
                             <div className="mt-2 flex gap-1 overflow-hidden">
                                 {thumbnails.map((image, index) => (
-                                    <img key={`${log.id}-${index}`} src={image} alt="" loading="lazy" className="size-8 shrink-0 rounded-md object-cover" />
+                                    <LogThumb key={`${log.id}-${index}`} image={image} syncedAt={log.syncedAt} />
                                 ))}
                             </div>
                         ) : null}
@@ -1041,20 +1061,13 @@ async function readStoredLogs() {
     }
 }
 
+/**
+ * 读全部历史时只整理文字字段，不碰图片：每次生成完都会重读一遍，记录一多，逐张读图会越来越慢。
+ * 图片在打开某条记录时由 resolveLogImages 解析，列表小图由 LogThumb 按需解析。
+ */
 async function normalizeLog(log: Partial<GenerationLog>): Promise<GenerationLog> {
-    // 本机没有的图（别的设备同步来的）退到云端缩略图，原图要等用到时才取。
-    const references = await Promise.all(
-        (log.references || []).map(async (item) => ({
-            ...item,
-            dataUrl: (await resolveSyncedImage(item, log.syncedAt)).dataUrl,
-        })),
-    );
-    const images = await Promise.all(
-        (log.images || []).map(async (item) => ({
-            ...item,
-            ...(await resolveSyncedImage(item, log.syncedAt)),
-        })),
-    );
+    const references = log.references || [];
+    const images = log.images || [];
     const config = normalizeLogConfig(log);
     return {
         id: log.id || nanoid(),
@@ -1074,9 +1087,17 @@ async function normalizeLog(log: Partial<GenerationLog>): Promise<GenerationLog>
         status: log.status || "成功",
         tasks: log.tasks,
         images,
-        thumbnails: images.map((image) => image.dataUrl).filter(Boolean),
         syncedAt: log.syncedAt,
     };
+}
+
+/** 打开记录时才解析它的图：本机有原图用原图，否则用云端预览图（参考图托盘用缩略图就够）。 */
+async function resolveLogImages(log: GenerationLog): Promise<GenerationLog> {
+    const [references, images] = await Promise.all([
+        Promise.all(log.references.map(async (item) => ({ ...item, dataUrl: (await resolveSyncedImage(item, log.syncedAt)).thumbUrl }))),
+        Promise.all(log.images.map(async (item) => ({ ...item, ...(await resolveSyncedImage(item, log.syncedAt)) }))),
+    ]);
+    return { ...log, references, images };
 }
 
 function serializeLog(log: GenerationLog): GenerationLog {
@@ -1084,7 +1105,6 @@ function serializeLog(log: GenerationLog): GenerationLog {
         ...log,
         references: log.references.map((item) => ({ ...item, dataUrl: item.storageKey ? "" : item.dataUrl })),
         images: log.images.map((image) => ({ ...image, dataUrl: image.storageKey ? "" : image.dataUrl })),
-        thumbnails: [],
     };
 }
 
@@ -1178,6 +1198,5 @@ function buildLog({
         status,
         tasks: tasks?.length ? tasks : undefined,
         images,
-        thumbnails: images.map((image) => image.dataUrl).filter(Boolean),
     };
 }

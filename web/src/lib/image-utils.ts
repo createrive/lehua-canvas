@@ -50,6 +50,21 @@ export function readImageMeta(dataUrl: string) {
     });
 }
 
+/** 等比缩到长边不超过 size，输出 WebP（保留透明通道）；不支持 WebP 编码的浏览器会自动退回 PNG。 */
+export async function resizeImage(blob: Blob, size: number) {
+    const bitmap = await createImageBitmap(blob);
+    const scale = Math.min(1, size / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("缩略图生成失败");
+    context.imageSmoothingQuality = "high";
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    return new Promise<Blob>((resolve, reject) => canvas.toBlob((result) => (result ? resolve(result) : reject(new Error("缩略图生成失败"))), "image/webp", 0.85));
+}
+
 // The relay caps a single reference around 10MB; a data URI is base64 (~1.33x the raw bytes),
 // so keep the encoded payload comfortably under 10MB to cover both the JSON and multipart paths.
 const REFERENCE_MAX_PAYLOAD_BYTES = Math.floor(9.5 * 1024 * 1024);

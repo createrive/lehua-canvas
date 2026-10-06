@@ -1,5 +1,5 @@
 export type SyncedImageLogRow = { id: string; data: string; deleted: number; updatedAt: number };
-export type SyncImageKind = "img" | "thumb";
+export type SyncImageKind = "img" | "preview" | "thumb";
 
 async function syncFetch(input: string, init?: RequestInit) {
     const response = await fetch(input, init);
@@ -20,6 +20,10 @@ export async function pushSyncedImageLogs(payload: { logs?: { id: string; data: 
 /** storageKey 形如 image:xxxx，路径里只放冒号后面那段。 */
 export function syncImageUrl(kind: SyncImageKind, storageKey: string) {
     return `/api/sync/${kind}/${storageKey.replace(/^image:/, "")}`;
+}
+
+export function isSyncImageUrl(url: string) {
+    return url.startsWith("/api/sync/");
 }
 
 export async function uploadSyncImage(kind: SyncImageKind, storageKey: string, blob: Blob) {

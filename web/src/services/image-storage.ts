@@ -1,7 +1,7 @@
 ﻿import localforage from "localforage";
 
 import { nanoid } from "nanoid";
-import { readImageMeta } from "@/lib/image-utils";
+import { readImageMeta, resizeImage } from "@/lib/image-utils";
 
 export type UploadedImage = {
     url: string;
@@ -13,7 +13,12 @@ export type UploadedImage = {
 };
 
 const store = localforage.createInstance({ name: "infinite-canvas", storeName: "image_files" });
+// 原图的 512px 缩略图，键和原图相同。列表小图用它，免得为 32px 的格子把整张 4K 原图解码一遍。
+const thumbStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_thumbs" });
 const objectUrls = new Map<string, string>();
+const THUMB_SIZE = 512;
+// 生成缩略图要解码整张原图，一屏几十张同时解码会把内存打满，所以排队一张一张来。
+let thumbQueue: Promise<unknown> = Promise.resolve();
 
 export async function uploadImage(input: string | Blob): Promise<UploadedImage> {
     const blob = typeof input === "string" ? await fetchImageBlob(input) : input;
@@ -48,6 +53,34 @@ export async function resolveImageUrl(storageKey?: string, fallback = "") {
 
 export async function getImageBlob(storageKey: string) {
     return store.getItem<Blob>(storageKey);
+}
+
+/** 原图的 512px 缩略图：第一次用到时从本机原图生成并存下，之后直接读。本机没有原图时返回 null。 */
+export async function getImageThumbBlob(storageKey: string) {
+    const cached = await thumbStore.getItem<Blob>(storageKey);
+    if (cached) return cached;
+    const task = thumbQueue.then(async () => {
+        const existing = await thumbStore.getItem<Blob>(storageKey);
+        if (existing) return existing;
+        const original = await store.getItem<Blob>(storageKey);
+        if (!original) return null;
+        const thumb = await resizeImage(original, THUMB_SIZE);
+        await thumbStore.setItem(storageKey, thumb);
+        return thumb;
+    });
+    thumbQueue = task.catch(() => undefined);
+    return task;
+}
+
+export async function resolveImageThumbUrl(storageKey: string) {
+    const cacheKey = `thumb:${storageKey}`;
+    const cached = objectUrls.get(cacheKey);
+    if (cached) return cached;
+    const blob = await getImageThumbBlob(storageKey).catch(() => null);
+    if (!blob) return "";
+    const url = URL.createObjectURL(blob);
+    objectUrls.set(cacheKey, url);
+    return url;
 }
 
 export async function setImageBlob(storageKey: string, blob: Blob) {
@@ -95,10 +128,12 @@ export async function fetchImageBlob(url: string) {
 export async function deleteStoredImages(keys: Iterable<string>) {
     await Promise.all(
         Array.from(new Set(keys)).map(async (key) => {
-            const url = objectUrls.get(key);
-            if (url) URL.revokeObjectURL(url);
-            objectUrls.delete(key);
-            await store.removeItem(key);
+            for (const cacheKey of [key, `thumb:${key}`]) {
+                const url = objectUrls.get(cacheKey);
+                if (url) URL.revokeObjectURL(url);
+                objectUrls.delete(cacheKey);
+            }
+            await Promise.all([store.removeItem(key), thumbStore.removeItem(key)]);
         }),
     );
 }
@@ -106,9 +141,12 @@ export async function deleteStoredImages(keys: Iterable<string>) {
 export async function cleanupUnusedImages(usedData: unknown) {
     const usedKeys = collectImageStorageKeys(usedData);
     const unused: string[] = [];
-    await store.iterate((_value, key) => {
-        if (!usedKeys.has(key)) unused.push(key);
-    });
+    // 两个仓库都要扫：原图已经没了、只剩缩略图的键也要清掉。
+    for (const target of [store, thumbStore]) {
+        await target.iterate((_value, key) => {
+            if (!usedKeys.has(key)) unused.push(key);
+        });
+    }
     await deleteStoredImages(unused);
 }
 
@@ -123,7 +161,7 @@ function blobToDataUrl(blob: Blob) {
     return new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result || ""));
-        reader.onerror = () => reject(new Error("璇诲彇鍥剧墖澶辫触"));
+        reader.onerror = () => reject(new Error("读取图片失败"));
         reader.readAsDataURL(blob);
     });
 }
