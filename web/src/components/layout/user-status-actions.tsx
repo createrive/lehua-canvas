@@ -3,7 +3,6 @@ import { BookOpen, Keyboard, Settings2 } from "lucide-react";
 
 import { AccountMenu } from "@/components/layout/account-menu";
 import { AnimatedThemeToggler } from "@/components/ui/animated-theme-toggler";
-import { DOCS_URL } from "@/constant/env";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useConfigStore } from "@/stores/use-config-store";
 import { useThemeStore } from "@/stores/use-theme-store";
@@ -24,7 +23,8 @@ export function UserStatusActions({ showConfig = true, variant = "default", onOp
 
     return (
         <div className="inline-flex shrink-0 items-center gap-1">
-            <a href={DOCS_URL} target="_blank" rel="noopener noreferrer" className={naturalIconClass} style={iconStyle} aria-label="文档" title="文档">
+            {/* 新标签页打开，不打断当前页正在进行的生成和画布操作。 */}
+            <a href="/guide" target="_blank" rel="noopener noreferrer" className={naturalIconClass} style={iconStyle} aria-label="使用指南" title="使用指南">
                 <BookOpen className="size-4" />
             </a>
             {showConfig ? (
