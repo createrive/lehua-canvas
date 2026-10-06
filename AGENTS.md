@@ -78,6 +78,8 @@
 - 接口响应规则写到 `docs/content/docs/backend/api-response.mdx`。
 - 数据库结构写到 `docs/content/docs/backend/backend-database.mdx`。
 - 文档不要写过期日期；除非用户明确要求记录具体时间。
+- 站内「使用指南」（`/guide`，右上角书本图标，新标签页打开）的正文在 `web/src/pages/guide/guide.md`，面向站点用户，只讲图片模型的用法和参数含义。**改了图片模型的参数行为（比例、画质、背景、参考图上限、Midjourney 规则等）必须同步更新这份指南**，参数说明以代码实际发出的请求为准，不照抄模型官方文档。
+- 指南里二级、三级标题的文字就是锚点 id（如 `/guide#背景`），改标题会让已有的深链接失效。
 
 ## 发版本流程
 
@@ -114,6 +116,7 @@ CLOUDFLARE_ACCOUNT_ID=<账号 ID> npx wrangler pages deploy web/dist --project-n
 - **`CLOUDFLARE_ACCOUNT_ID` 不能省。** 缺了它 wrangler 会在"列出账号"这步失败，并误报成 `authentication may have expired / Try running wrangler login`，加上账号 ID 即可。
 - **凭据现在走用户环境变量 `CLOUDFLARE_API_TOKEN`**（自定义 token，权限：Account 的 Cloudflare Pages:Edit、Workers R2 Storage:Edit、D1:Edit、Account Settings:Read，以及 User Details:Read）。wrangler 自己那套 OAuth 登录**已经失效**（refresh token 挂了，日志里是 `Token refresh failed`），别再照着 `~/.wrangler/config/default.toml` 里的 scopes 判断能做什么——环境变量里的 token 优先级更高，会直接覆盖 OAuth。
 - `--commit-dirty=true` 表示部署与 git 状态无关，工作区脏也能发；本仓库是 fork，本地 main 与 `origin/main` 长期分叉，**推不推 GitHub 都不影响线上**。
+- 代码备份在私有仓库 `createrive/lehua-canvas`（remote 名 `private`）；`origin` 是上游 `basketikun/infinite-canvas`，本地改动不往那里推。提交后用 `git push private main --tags` 备份。
 - 验证是否发布成功：门禁开启后未登录 curl 拿到的是登录页，**比对产物 hash 那招已经失效**。改用 `curl -s https://canvas.lehua.chat/ | grep -o "<title>[^<]*</title>"`，出现 `登录 · 无限画布` 说明新版本和门禁都上去了；要确认具体是哪次部署，查 Pages API 的 `latest_deployment.id`。
 
 ## 登录门禁
@@ -150,6 +153,7 @@ npx wrangler d1 create lehua-canvas-auth --location=apac
 - **应急管理员不进数据库**，界面上删不掉也停不了，专门用来防止把自己锁在外面；换它只能改环境变量并重新部署。
 - 停用、改密、删除都是**下一个请求立刻生效**：中间件每次都回查 D1，改密时用 `password_changed_at` 作废更早签发的会话。时间戳统一用毫秒，秒级精度会漏掉"同一秒内改密"的旧会话。
 - `_routes.json` 把静态资源排除在门禁外，是为了省 Functions 调用；代价是未登录也能下到 JS bundle（本项目本来就开源），但进不了站、拿不到任何数据。
+- 登录防暴力破解：15 分钟内同一用户名错 5 次、或同一 IP（`CF-Connecting-IP`）错 20 次，返回 429 锁到窗口结束；先查锁再验密码。计数存 D1 `login_failures` 表（`id` 为 `user:<用户名>` / `ip:<IP>`、`count`、`window_start`，和 `users` 一起按需自建），登录成功只清用户名那一项。应急管理员同样计数，被人故意输错锁住时等 15 分钟即可。
 - 口令哈希默认 PBKDF2-SHA256 **10000 轮**，是为了卡在 Workers 免费版 10ms CPU 预算内。升到付费版可以把 `AUTH_PBKDF2_ITERATIONS` 调高，哈希串自带轮数，老口令照样能验。
 - 门禁只保护 Pages 这条线，Docker / Render / 本地 dev 都不经过 Functions，别把那几个入口开到公网。
 
@@ -192,15 +196,15 @@ npx wrangler pages dev web/dist --d1 DB=local-auth-db --binding AUTH_SESSION_SEC
 | 文件 | 作用 |
 | --- | --- |
 | `functions/api/sync/image-logs.js` | 记录的增量拉取（GET，游标是 `updated_at` + `id`）和推送 / 删除（POST），存 D1 `image_logs` 表 |
-| `functions/api/sync/[kind]/[key].js` | 原图（`img`）和缩略图（`thumb`）的读写，存 R2；**要登录**，对象路径里的用户名一律取自会话 |
+| `functions/api/sync/[kind]/[key].js` | 原图（`img`）、预览图（`preview`，长边 2560）和缩略图（`thumb`，长边 512）的读写，存 R2；**要登录**，对象路径里的用户名一律取自会话 |
 | `web/src/pages/image/image-log-sync.ts` | 推送队列、断点补传、增量拉取、缩略图生成、本机原图 / 云端缩略图的解析 |
 | `web/src/services/api/image-sync.ts` | 上面两个接口的请求封装 |
 
 数据流：
 
-- 生成设备：出图、显示、存本机 IndexedDB 和以前完全一样，本机显示从不依赖 R2。记录进入"成功 / 失败"后，后台依次上传缩略图（长边 512px WebP）、原图、记录，图全部传完才写记录。"生成中"的记录不推，否则别的设备会用自己的渠道去轮询这个任务。
+- 生成设备：出图、显示、存本机 IndexedDB 和以前完全一样，本机显示从不依赖 R2。记录进入"成功 / 失败"后，后台依次上传缩略图（长边 512px WebP，直接用本机 `image_thumbs` 里列表小图那份）、预览图（长边 2560px WebP）、原图、记录，图全部传完才写记录。"生成中"的记录不推，否则别的设备会用自己的渠道去轮询这个任务。
 - 上传中断（关页面、断网）的记录在 IndexedDB `image_log_sync` 里留 `log:<id>` 标记，下次打开页面补传；删除同理用 `delete:<id>`。
-- 其他设备：打开生图工作台、切回标签页、点「记录」按钮时增量拉取，没有定时轮询。列表和结果网格只显示缩略图；点开大图、下载、加入参考图、添加到素材时才取原图，取回后存进本机 IndexedDB。用同步来的记录再次生成时，参考图在发请求前换回原图。
+- 其他设备：打开生图工作台、切回标签页、点「记录」按钮时增量拉取，没有定时轮询。记录列表小图和参考图托盘用缩略图；结果网格和点开的大图 3 天内用预览图，之后退到缩略图；只有下载、加入参考图、添加到素材才取原图，取回后存进本机 IndexedDB。用同步来的记录再次生成时，参考图在发请求前换回原图。
 - 删除全端生效：D1 只打 `deleted` 标记不删行，已删除的记录不会被补传复活；拉到删除标记的设备会连本机原图一起删。
 - 只同步功能上线之后新产生的记录，旧记录不回传。
 
@@ -213,18 +217,18 @@ D1 表 `image_logs`（首次访问时自动建表，和 `users` 同一个库）�
 | `deleted` | 1 表示已删除 |
 | `updated_at` | 服务端写入时间（毫秒），既是拉取游标，也是前端推算云端原图 / 缩略图是否过期的起点 |
 
-线上已配好：桶 `lehua-canvas-sync`（APAC），生命周期规则 `img-3d` / `thumb-30d`，Pages 生产环境已绑 `SYNC`；preview 环境没绑，preview URL 上同步不开启。
+线上已配好：桶 `lehua-canvas-sync`（APAC），生命周期规则 `img-3d` / `preview-3d` / `thumb-30d`，Pages 生产环境已绑 `SYNC`；Pages 的 preview 环境没绑，preview URL 上同步不开启。
 
 一次性配置（Dashboard 或用带 R2 权限的 API Token 调 R2 / Pages API 均可）：
 
-1. 建 R2 桶 `lehua-canvas-sync`，加两条按前缀的生命周期规则：`img/` 对象创建 **3 天**后删除，`thumb/` **30 天**后删除。**不要和 `UPLOADS` 共用桶**：那个桶整桶 7 天过期，读接口还免登录。
+1. 建 R2 桶 `lehua-canvas-sync`，加三条按前缀的生命周期规则：`img/`、`preview/` 对象创建 **3 天**后删除，`thumb/` **30 天**后删除。用 API 改规则是整体覆盖（PUT），要先读出现有规则再追加。**不要和 `UPLOADS` 共用桶**：那个桶整桶 7 天过期，读接口还免登录。
 2. Pages 项目 → Settings → Bindings → R2 bucket，变量名 `SYNC` 指向该桶（生产环境；D1 的 `DB` 已经绑过）。
 3. 重新部署一次才生效。
 
 注意事项：
 
 - 开关是登录门禁 + `DB` + `SYNC`：`/api/auth/session` 返回 `sync: true` 前端才启用。本地 dev、Docker、未绑 `SYNC` 的部署行为和以前一样，也因此这条链路只能部署后在 `canvas.lehua.chat` 上验证。
-- 前端的 3 天 / 30 天写在 `image-log-sync.ts` 的 `ORIGINAL_TTL_MS` / `THUMB_TTL_MS`。**改桶上的生命周期规则时必须同步改这两个常量**，否则界面上的"原图已过期"和实际不符。
+- 前端的 3 天 / 30 天写在 `image-log-sync.ts` 的 `ORIGINAL_TTL_MS`（原图和预览图共用）/ `THUMB_TTL_MS`。**改桶上的生命周期规则时必须同步改这两个常量**，否则界面上的"原图已过期"和实际不符。
 - 管理员在 R2 / D1 后台能看到所有人的记录和图。`/admin` 删除用户不会清掉他的 `image_logs`，之后再建同名用户会继承这些记录（图片到期后自然清空）。
 
 ## 项目注意事项
