@@ -9,14 +9,26 @@ export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 const DEFAULT_PBKDF2_ITERATIONS = 10000;
 const MAX_PBKDF2_ITERATIONS = 600000;
 const USERNAME_PATTERN = /^[a-zA-Z0-9_.@-]{2,32}$/;
-const CREATE_USERS_TABLE = `CREATE TABLE IF NOT EXISTS users (
+const CREATE_TABLES = [
+    `CREATE TABLE IF NOT EXISTS users (
     username TEXT PRIMARY KEY,
     password TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'user',
     status TEXT NOT NULL DEFAULT 'active',
     created_at INTEGER NOT NULL,
     password_changed_at INTEGER NOT NULL
-)`;
+)`,
+    // 登录失败计数：id 是 user:<用户名> 或 ip:<IP>，窗口过期后的下一次失败重新从 1 计。
+    `CREATE TABLE IF NOT EXISTS login_failures (
+    id TEXT PRIMARY KEY,
+    count INTEGER NOT NULL,
+    window_start INTEGER NOT NULL
+)`,
+];
+// 防暴力猜密码：15 分钟内同一用户名错 5 次、或同一 IP 错 20 次，就锁到这个窗口结束。
+// 按用户名锁意味着别人能故意输错把某个账号锁 15 分钟，小名单站点接受这个代价。
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_LIMITS = { user: 5, ip: 20 };
 
 const encoder = new TextEncoder();
 
@@ -147,34 +159,34 @@ export async function verifyPassword(password, stored) {
     return timingSafeEqual(toBase64Url(new Uint8Array(bits)), digest);
 }
 
-// 名单表按需自建，省掉一次手动迁移；表已存在时这条语句本身就是空操作。
-async function withUsersTable(env, run) {
+// 名单表和登录失败计数表按需自建，省掉一次手动迁移；表已存在时这些语句本身就是空操作。
+async function withAuthTables(env, run) {
     if (!env?.DB) throw new Error("D1 binding `DB` is missing");
     try {
         return await run();
     } catch (error) {
         if (!/no such table/i.test(String(error?.message || error))) throw error;
-        await env.DB.prepare(CREATE_USERS_TABLE).run();
+        await env.DB.batch(CREATE_TABLES.map((sql) => env.DB.prepare(sql)));
         return run();
     }
 }
 
 export function listUsers(env) {
-    return withUsersTable(env, async () => {
+    return withAuthTables(env, async () => {
         const result = await env.DB.prepare("SELECT username, role, status, created_at FROM users ORDER BY created_at DESC").all();
         return result.results || [];
     });
 }
 
 export function findUser(env, username) {
-    return withUsersTable(env, () =>
+    return withAuthTables(env, () =>
         env.DB.prepare("SELECT username, password, role, status, password_changed_at FROM users WHERE username = ?").bind(username).first(),
     );
 }
 
 export function createUser(env, { username, password, role }) {
     const timestamp = now();
-    return withUsersTable(env, () =>
+    return withAuthTables(env, () =>
         env.DB.prepare("INSERT INTO users (username, password, role, status, created_at, password_changed_at) VALUES (?, ?, ?, 'active', ?, ?)")
             .bind(username, password, role, timestamp, timestamp)
             .run(),
@@ -182,19 +194,55 @@ export function createUser(env, { username, password, role }) {
 }
 
 export function updateUserPassword(env, username, password) {
-    return withUsersTable(env, () => env.DB.prepare("UPDATE users SET password = ?, password_changed_at = ? WHERE username = ?").bind(password, now(), username).run());
+    return withAuthTables(env, () => env.DB.prepare("UPDATE users SET password = ?, password_changed_at = ? WHERE username = ?").bind(password, now(), username).run());
 }
 
 export function updateUserStatus(env, username, status) {
-    return withUsersTable(env, () => env.DB.prepare("UPDATE users SET status = ? WHERE username = ?").bind(status, username).run());
+    return withAuthTables(env, () => env.DB.prepare("UPDATE users SET status = ? WHERE username = ?").bind(status, username).run());
 }
 
 export function updateUserRole(env, username, role) {
-    return withUsersTable(env, () => env.DB.prepare("UPDATE users SET role = ? WHERE username = ?").bind(role, username).run());
+    return withAuthTables(env, () => env.DB.prepare("UPDATE users SET role = ? WHERE username = ?").bind(role, username).run());
 }
 
 export function deleteUser(env, username) {
-    return withUsersTable(env, () => env.DB.prepare("DELETE FROM users WHERE username = ?").bind(username).run());
+    return withAuthTables(env, () => env.DB.prepare("DELETE FROM users WHERE username = ?").bind(username).run());
+}
+
+export function loginLimitKeys(request, username) {
+    return [`user:${username}`, `ip:${request.headers.get("cf-connecting-ip") || "unknown"}`];
+}
+
+/** 还要锁多少毫秒，0 表示可以继续尝试。 */
+export async function loginLockRemaining(env, keys) {
+    const since = now() - LOGIN_WINDOW_MS;
+    const result = await withAuthTables(env, () =>
+        env.DB.prepare(`SELECT id, count, window_start FROM login_failures WHERE id IN (${keys.map(() => "?").join(", ")}) AND window_start > ?`)
+            .bind(...keys, since)
+            .all(),
+    );
+    const locked = (result.results || []).filter((row) => row.count >= LOGIN_LIMITS[row.id.split(":")[0]]);
+    return locked.length ? Math.max(...locked.map((row) => row.window_start + LOGIN_WINDOW_MS)) - now() : 0;
+}
+
+// SET 里的两个 CASE 读到的都是更新前的旧值，所以窗口过期时计数和窗口起点会一起重置。
+export function recordLoginFailure(env, keys) {
+    const timestamp = now();
+    const since = timestamp - LOGIN_WINDOW_MS;
+    return withAuthTables(env, () =>
+        env.DB.batch(
+            keys.map((key) =>
+                env.DB.prepare(
+                    "INSERT INTO login_failures (id, count, window_start) VALUES (?, 1, ?) ON CONFLICT (id) DO UPDATE SET count = CASE WHEN window_start > ? THEN count + 1 ELSE 1 END, window_start = CASE WHEN window_start > ? THEN window_start ELSE excluded.window_start END",
+                ).bind(key, timestamp, since, since),
+            ),
+        ),
+    );
+}
+
+// 只清用户名这一项：要是登录成功也清 IP 计数，持有一个合法账号的人就能借它无限重置自己 IP 的计数。
+export function clearLoginFailures(env, keys) {
+    return withAuthTables(env, () => env.DB.prepare("DELETE FROM login_failures WHERE id = ?").bind(keys[0]).run());
 }
 
 // 每个受控请求都回查一次名单：停用、改密、删除都是下一个请求立刻生效。
