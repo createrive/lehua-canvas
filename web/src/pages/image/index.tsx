@@ -76,7 +76,7 @@ type GenerationLog = {
     syncedAt?: number;
 };
 
-type GenerationLogConfig = Pick<AiConfig, "model" | "imageModel" | "quality" | "imageBackground" | "imageReference" | "size" | "count">;
+type GenerationLogConfig = Pick<AiConfig, "model" | "imageModel" | "quality" | "imageBackground" | "imageReference" | "imageResolution" | "size" | "count">;
 
 type UpdateAiConfig = <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
 
@@ -307,7 +307,7 @@ export default function ImagePage() {
                     return null;
                 }
                 const stored = await storeGeneratedImage(image.dataUrl);
-                const nextImage: GeneratedImage = { id: image.id, dataUrl: stored.url, storageKey: stored.storageKey, durationMs, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType, requestedBackground: supportsImageBackground(snapshot.config.model) ? snapshot.config.imageBackground : undefined };
+                const nextImage: GeneratedImage = { id: image.id, dataUrl: stored.url, storageKey: stored.storageKey, durationMs, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType, requestedBackground: supportsImageBackground(snapshot.config) ? snapshot.config.imageBackground : undefined };
                 setResults((value) => updateResultAt(value, slotIndex, { status: "success", image: nextImage }));
                 return nextImage;
             }),
@@ -505,9 +505,10 @@ export default function ImagePage() {
         if (log.config.quality) updateConfig("quality", log.config.quality);
         if (log.config.imageBackground) updateConfig("imageBackground", log.config.imageBackground);
         if (log.config.imageReference) updateConfig("imageReference", log.config.imageReference);
+        if (log.config.imageResolution) updateConfig("imageResolution", log.config.imageResolution);
         if (log.config.size) updateConfig("size", log.config.size);
         if (log.config.count) updateConfig("count", log.config.count);
-        const images: GenerationResult[] = log.images.map((image) => ({ id: image.id, status: "success", image: { ...image, requestedBackground: image.requestedBackground || (supportsImageBackground(log.config.imageModel || log.model) ? log.config.imageBackground : undefined) } }));
+        const images: GenerationResult[] = log.images.map((image) => ({ id: image.id, status: "success", image: { ...image, requestedBackground: image.requestedBackground || (supportsImageBackground(config, log.config.imageModel || log.model) ? log.config.imageBackground : undefined) } }));
         // 还在生成中的记录：把没回来的位置留成转圈，轮询结束时会自己填上。
         setResults(log.status === "生成中" ? [...images, ...Array.from({ length: Math.max(0, log.imageCount - images.length) }, () => ({ id: nanoid(), status: "pending" as const }))] : images);
     };
@@ -1123,6 +1124,7 @@ function normalizeLogConfig(log: Partial<GenerationLog>): GenerationLogConfig {
         quality: log.config?.quality || log.quality || "",
         imageBackground: log.config?.imageBackground || "",
         imageReference: log.config?.imageReference || "",
+        imageResolution: log.config?.imageResolution || "",
         size: log.config?.size || log.size || "",
         count: log.config?.count || String(log.imageCount || log.successCount || 1),
     };
@@ -1177,6 +1179,7 @@ function buildLog({
         quality: config.quality,
         imageBackground: config.imageBackground,
         imageReference: config.imageReference,
+        imageResolution: config.imageResolution,
         size: config.size,
         count: config.count,
     };

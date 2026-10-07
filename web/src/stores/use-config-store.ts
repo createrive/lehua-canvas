@@ -44,6 +44,8 @@ export type AiConfig = {
     imageBackground: string;
     /** Midjourney only: what role its reference images play (image | style | edit | moodboard). */
     imageReference: string;
+    /** The resolution tier (1K / 2K / 4K) for models whose one name serves all three: 怪兽AI's gpt-image-2.5, gemini-nano-banana-2.1. */
+    imageResolution: string;
     size: string;
     count: string;
     canvasImageCount: string;
@@ -100,6 +102,7 @@ export const defaultConfig: AiConfig = {
     quality: "auto",
     imageBackground: "auto",
     imageReference: "image",
+    imageResolution: "4K",
     size: "1:1",
     count: "1",
     canvasImageCount: "3",
@@ -270,6 +273,7 @@ export const useConfigStore = create<ConfigStore>()(
                         videoWatermark: config.videoWatermark || "false",
                         imageBackground: config.imageBackground || defaultConfig.imageBackground,
                         imageReference: config.imageReference || defaultConfig.imageReference,
+                        imageResolution: config.imageResolution || defaultConfig.imageResolution,
                         canvasImageCount: config.canvasImageCount || "3",
                         imageModels: Array.isArray(persistedConfig.imageModels) ? normalizeModelList(config.imageModels, channels) : filterModelsByCapability(models, "image"),
                         videoModels: Array.isArray(persistedConfig.videoModels) ? normalizeModelList(config.videoModels, channels) : filterModelsByCapability(models, "video"),

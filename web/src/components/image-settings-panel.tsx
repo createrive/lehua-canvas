@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { ConfigProvider } from "antd";
 
 import { type CanvasTheme } from "@/lib/canvas-theme";
+import { IMAGE_RESOLUTIONS, isEahengImageModel, isEahengQualityModel, isNanoBanana21Model, selectedImageResolution } from "@/services/api/image";
 import { modelOptionName, type AiConfig } from "@/stores/use-config-store";
 
 const aspectOptions = [
@@ -107,7 +108,7 @@ function normalizeReferenceValue(reference: string) {
 
 type ImageSettingsPanelProps = {
     config: AiConfig;
-    onConfigChange: (key: "quality" | "size" | "count" | "imageBackground" | "imageReference", value: string) => void;
+    onConfigChange: (key: "quality" | "size" | "count" | "imageBackground" | "imageReference" | "imageResolution", value: string) => void;
     theme: CanvasTheme;
     showTitle?: boolean;
     className?: string;
@@ -128,13 +129,20 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
     // model page lists neither background nor quality, and its ten ratios are exactly the shared
     // presets. Its -1k / -2k / -4k siblings carry the full gpt-image-2 field set, so they keep the
     // quality, background and custom-ratio controls.
+    //
+    // 怪兽AI 的 2.5 和沧源同名，但每个都按带档位处理（比例换算成像素、有背景、能自定义比例）。同一个
+    // 模型名同时管 1K / 2K / 4K，所以档位由下面的「分辨率」选；画质只给带 -high / -max 后缀的。
+    // 这些都要先按渠道认出它，不能只看模型名。gemini-nano-banana-2.1 也是一个名字管三档，同样用「分辨率」，
+    // 但只有 10 种预设比例。
     const activeModel = modelOptionName(imageModel || "");
+    const isEaheng = isEahengImageModel(config, imageModel || "");
     const isTieredModel = /(1k|2k|4k)/i.test(activeModel);
-    const isTierlessGptImage25 = /gpt-image-2\.5/i.test(activeModel) && !isTieredModel;
+    const isTierlessGptImage25 = !isEaheng && /gpt-image-2\.5/i.test(activeModel) && !isTieredModel;
     const isGptImage = /gpt-image-2/i.test(activeModel) && !isTierlessGptImage25;
     const isMidjourney = /midjourney/i.test(activeModel);
+    const isNanoBanana21 = isNanoBanana21Model(activeModel);
     const visibleAspectOptions = aspectOptionsForModel(isMidjourney);
-    const snapRatios = isMidjourney || isTierlessGptImage25;
+    const snapRatios = isMidjourney || isTierlessGptImage25 || isNanoBanana21;
     const normalizedSize = normalizeAspectValue(activeSize, visibleAspectOptions, snapRatios);
     // Only gpt-image-2 exposes the custom-ratio input, so a stray custom ratio left in the config must
     // not blank out the preset row for the whitelist models — it is snapped to the nearest preset.
@@ -144,7 +152,9 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
     const activeBackground = normalizeBackgroundValue(config.imageBackground);
     // The quality knob belongs to the tiered gpt-image-2 / gpt-image-2.5 SKUs (the tier-less ones
     // have no such parameter) and to Midjourney, which uses a different pair of values entirely.
-    const showQuality = isMidjourney || (isGptImage && isTieredModel);
+    const showQuality = isMidjourney || (isEaheng ? isEahengQualityModel(activeModel) : isGptImage && isTieredModel);
+    const showResolution = isEaheng || isNanoBanana21;
+    const activeResolution = selectedImageResolution(config);
     const activeQualityOptions = isMidjourney ? midjourneySpeedOptions : qualityOptions;
     const qualityLabel = isMidjourney ? "速度" : "画质";
     const activeReference = normalizeReferenceValue(config.imageReference);
@@ -245,6 +255,18 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                         </div>
                     ) : null}
                 </div>
+                {showResolution ? (
+                    <div className="space-y-2.5">
+                        <SettingTitle color={theme.node.muted}>分辨率</SettingTitle>
+                        <div className="grid grid-cols-3 gap-2.5">
+                            {IMAGE_RESOLUTIONS.map((item) => (
+                                <OptionPill key={item} selected={activeResolution === item} theme={theme} onClick={() => onConfigChange("imageResolution", item)}>
+                                    {item}
+                                </OptionPill>
+                            ))}
+                        </div>
+                    </div>
+                ) : null}
                 {showQuality ? (
                     <div className="space-y-2.5">
                         <SettingTitle color={theme.node.muted}>{qualityLabel}</SettingTitle>
