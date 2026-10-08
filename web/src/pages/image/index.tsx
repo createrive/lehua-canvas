@@ -700,7 +700,7 @@ export default function ImagePage() {
                             {running ? <Tag className="m-0 px-2 py-1">等待 {formatDuration(elapsedMs)}</Tag> : null}
                         </div>
                         {results.length ? (
-                            <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
+                            <div className="grid items-start gap-4 sm:grid-cols-2 2xl:grid-cols-3">
                                 {results.map((result, index) =>
                                     result.status === "success" && result.image ? (
                                         <ResultImageCard key={result.id} image={result.image} index={index} onEdit={addResultToReferences} onDownload={downloadImage} onSaveAsset={saveResultToAssets} />
@@ -792,6 +792,7 @@ function ResultImageCard({
     // Same best-effort caveat as the canvas: `background: transparent` is a request, not a guarantee,
     // and a failed cutout comes back as a plain RGB file with nothing in the response to say so.
     const missingTransparency = image.requestedBackground === "transparent" && hasAlpha === false;
+    const aspectRatio = `${image.width || 1} / ${image.height || 1}`;
 
     // 别的设备同步来的图，网格和点开的大图都用云端预览图；下载、加入参考图、添加到素材时才去取原图，取回后存进本机。
     // 本机自己的图 ensureLocalImage 原样返回，行为和以前一样。
@@ -822,9 +823,12 @@ function ResultImageCard({
                 {image.dataUrl ? (
                     // 宽度要强制撑满：antd 的外框最多只有图片本身那么宽，图比格子小时右边会空一块。
                     // fallback 兜住预览图上线前就同步过来、云端只有缩略图的记录。
-                    <Image src={originalUrl || image.dataUrl} fallback={image.thumbUrl} width="100%" alt={`生成结果 ${index + 1}`} className="aspect-square object-cover" />
+                    // 按图片自己的宽高比显示，不再裁成正方形。
+                    <Image src={originalUrl || image.dataUrl} fallback={image.thumbUrl} width="100%" alt={`生成结果 ${index + 1}`} className="object-cover" style={{ aspectRatio }} />
                 ) : (
-                    <div className="flex aspect-square items-center justify-center text-sm text-stone-500 dark:text-stone-400">图片已过期</div>
+                    <div className="flex items-center justify-center text-sm text-stone-500 dark:text-stone-400" style={{ aspectRatio }}>
+                        图片已过期
+                    </div>
                 )}
                 {missingTransparency ? (
                     <Tooltip title="这次请求要求了透明背景，但返回的图片没有透明通道——模型没能把主体抠出来。换更简单的单一主体，或去掉提示词里的环境光/背景描述后重试。">
