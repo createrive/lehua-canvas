@@ -1,10 +1,9 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
-import { Check, ChevronDown, Cpu } from "lucide-react";
+import { Cpu } from "lucide-react";
 
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger } from "@/components/ui/select";
-import { activeImageModelFamily, imageModelFamilyGroups } from "@/lib/image-model-family";
 import { cn } from "@/lib/utils";
-import { modelOptionLabel, modelOptionName, selectableModelsByCapability, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
+import { modelOptionLabel, modelOptionName, resolveModelChannel, selectableModelsByCapability, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
 
 type ModelPickerProps = {
     config: AiConfig;
@@ -22,27 +21,14 @@ export function ModelPicker({ config, value, onChange, capability, className, fu
     const [open, setOpen] = useState(false);
     const options = useMemo(() => Array.from(new Set([...(config.channelMode === "local" && !capability ? [value] : []), ...selectableModelsByCapability(config, capability)].filter((model): model is string => Boolean(model)))), [capability, config, value]);
     const current = value || "";
-    // 生图模型已经多到一屏放不下，所以只有生图下拉先分系列；系列只剩一个时分组没有意义，照旧平铺。
-    const familyGroups = useMemo(() => (capability === "image" ? imageModelFamilyGroups(options) : []), [capability, options]);
-    const grouped = familyGroups.length > 1;
-    // 用户在弹层里切到别的系列时记在这里；弹层一关就清空，下次打开重新跟着选中的模型走。
-    const [browsingFamily, setBrowsingFamily] = useState("");
-    const [showFamilies, setShowFamilies] = useState(false);
-    const activeFamily = useMemo(() => {
-        if (!grouped) return "";
-        if (browsingFamily && familyGroups.some((group) => group.key === browsingFamily)) return browsingFamily;
-        return activeImageModelFamily(familyGroups, current);
-    }, [browsingFamily, current, familyGroups, grouped]);
-    const activeGroup = familyGroups.find((group) => group.key === activeFamily);
-    const visibleOptions = grouped ? activeGroup?.models || [] : options;
-
-    // 选了系列就顺手把模型切到该系列的第一个，免得弹层一关只改了系列、模型还停在别的系列上。
-    const selectFamily = (key: string) => {
-        const group = familyGroups.find((item) => item.key === key);
-        setBrowsingFamily(key);
-        setShowFamilies(false);
-        if (group && !group.models.includes(current)) onChange(group.models[0]);
-    };
+    // 同一个模型名常常好几家都有，所以按家分组；只有一家有模型时分组没有意义，照旧平铺。
+    const providerGroups = useMemo(() => modelProviderGroups(config, options, current), [config, current, options]);
+    const grouped = providerGroups.length > 1;
+    // 用户在弹层里点到别家时记在这里，只是换一组模型来看，点了模型才算切换；弹层一关就清空，
+    // 下次打开重新跟着选中的模型走。
+    const [browsingProvider, setBrowsingProvider] = useState("");
+    const activeProvider = grouped ? (providerGroups.find((group) => group.key === browsingProvider) || providerGroups.find((group) => group.models.includes(current)) || providerGroups[0]).key : "";
+    const visibleOptions = grouped ? providerGroups.find((group) => group.key === activeProvider)?.models || [] : providerGroups[0]?.models || options;
 
     useEffect(() => {
         const closeOtherPicker = (event: Event) => {
@@ -59,8 +45,7 @@ export function ModelPicker({ config, value, onChange, capability, className, fu
             onOpenChange={(nextOpen) => {
                 if (nextOpen && !options.length && config.channelMode === "local") onMissingConfig?.();
                 if (nextOpen) window.dispatchEvent(new CustomEvent("model-picker-open", { detail: pickerId }));
-                if (!nextOpen) setBrowsingFamily("");
-                setShowFamilies(false);
+                if (!nextOpen) setBrowsingProvider("");
                 setOpen(nextOpen);
             }}
             onValueChange={onChange}
@@ -91,26 +76,21 @@ export function ModelPicker({ config, value, onChange, capability, className, fu
             >
                 {grouped ? (
                     <>
-                        <FamilyRow onClick={() => setShowFamilies((previous) => !previous)}>
-                            <span className="shrink-0 text-xs text-muted-foreground">模型系列</span>
-                            <span className="min-w-0 flex-1 truncate text-left font-medium">{activeGroup?.label || ""}</span>
-                            <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", showFamilies && "rotate-180")} />
-                        </FamilyRow>
+                        <div className="flex gap-1 overflow-x-auto p-0.5 [scrollbar-width:none]">
+                            {providerGroups.map((group) => (
+                                <ProviderTab key={group.key} active={group.key === activeProvider} onClick={() => setBrowsingProvider(group.key)}>
+                                    {group.label}
+                                </ProviderTab>
+                            ))}
+                        </div>
                         <SelectSeparator />
                     </>
                 ) : null}
-                {grouped && showFamilies ? (
-                    familyGroups.map((group) => (
-                        <FamilyRow key={group.key} onClick={() => selectFamily(group.key)}>
-                            <span className="min-w-0 flex-1 truncate text-left">{group.label}</span>
-                            <span className="shrink-0 text-xs text-muted-foreground">{group.models.length}</span>
-                            <Check className={cn("size-4 shrink-0", group.key === activeFamily ? "opacity-100" : "opacity-0")} />
-                        </FamilyRow>
-                    ))
-                ) : visibleOptions.length ? (
+                {visibleOptions.length ? (
                     visibleOptions.map((model) => (
                         <SelectItem key={model} value={model} textValue={modelOptionLabel(config, model)}>
-                            <ModelLabel config={config} model={model} />
+                            {/* 已经在标签下了，列表里不再重复括号里的渠道名；外面的选择框仍显示完整名字。 */}
+                            <ModelLabel model={model} label={grouped ? modelOptionName(model) : modelOptionLabel(config, model)} />
                         </SelectItem>
                     ))
                 ) : (
@@ -129,13 +109,51 @@ function emptyModelLabel(config: AiConfig, capability?: ModelCapability) {
     return config.models.length ? `暂无匹配的${label}模型` : "请先到配置里添加渠道和模型";
 }
 
-// 系列行不是 SelectItem——点它只是换弹层里显示的内容，不能当成选中某个模型把弹层关掉，
-// 所以这里拦掉指针事件，不让 Radix 的选中逻辑接手。
-function FamilyRow({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+// 已知的几家用固定简称；认的是 Base URL 的域名，和请求层按域名分流同一个思路。
+const KNOWN_PROVIDERS = [
+    { host: "cangyuansuanli.cn", label: "CY" },
+    { host: "eaheng.com", label: "eaheng" },
+];
+
+/**
+ * 按 Base URL 分家：同一家的多条渠道（不同 Key、不同调用格式）合成一个标签。已知的几家用固定简称，
+ * 其余按域名分，标签用该域名下第一条渠道的名称。同一家里的同名模型只留一条：当前选中的那条优先，
+ * 否则按渠道顺序取第一条。
+ */
+function modelProviderGroups(config: AiConfig, models: string[], current: string) {
+    const groups = new Map<string, { key: string; label: string; models: string[] }>();
+    for (const channel of config.channels) {
+        const host = baseUrlHost(channel.baseUrl);
+        const known = KNOWN_PROVIDERS.find((item) => host === item.host || host.endsWith(`.${item.host}`));
+        const key = known?.label || host || channel.id;
+        const group = groups.get(key) || { key, label: known?.label || channel.name || "未命名渠道", models: [] };
+        for (const model of models.filter((item) => resolveModelChannel(config, item).id === channel.id)) {
+            const index = group.models.findIndex((item) => modelOptionName(item) === modelOptionName(model));
+            if (index < 0) group.models.push(model);
+            else if (model === current) group.models[index] = model;
+        }
+        groups.set(key, group);
+    }
+    return [...groups.values()].filter((group) => group.models.length);
+}
+
+function baseUrlHost(baseUrl: string) {
+    try {
+        return new URL(baseUrl.trim()).hostname.toLowerCase();
+    } catch {
+        return baseUrl.trim().toLowerCase();
+    }
+}
+
+// 标签不是 SelectItem——点它只是换弹层里显示的内容，不能当成选中某个模型把弹层关掉，
+// 所以这里拦掉指针事件，不让 Radix 的选中逻辑接手。文字颜色、字号走 inline style：antd 的
+// reset 不分层，会压掉原生 button 上的 Tailwind 颜色、字号类。
+function ProviderTab({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
     return (
         <button
             type="button"
-            className="flex w-full cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-1.5 py-1.5 text-sm outline-hidden hover:bg-accent"
+            className={cn("shrink-0 cursor-pointer whitespace-nowrap rounded-md border-0 px-2.5 py-1 outline-hidden hover:bg-accent", active ? "bg-accent font-medium" : "bg-transparent")}
+            style={{ color: active ? "var(--foreground)" : "var(--muted-foreground)", fontSize: 13 }}
             onPointerDown={(event) => event.stopPropagation()}
             onPointerUp={(event) => event.stopPropagation()}
             onClick={(event) => {
@@ -149,11 +167,11 @@ function FamilyRow({ onClick, children }: { onClick: () => void; children: React
     );
 }
 
-function ModelLabel({ config, model }: { config: AiConfig; model: string }) {
+function ModelLabel({ model, label }: { model: string; label: string }) {
     return (
         <span className="flex min-w-0 items-center gap-2">
             <ModelIcon model={model} />
-            <span className="truncate">{modelOptionLabel(config, model)}</span>
+            <span className="truncate">{label}</span>
         </span>
     );
 }
