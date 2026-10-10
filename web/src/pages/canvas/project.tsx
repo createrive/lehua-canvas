@@ -2223,7 +2223,7 @@ function InfiniteCanvasPage() {
             let pendingChildIds: string[] = [];
             setNodes((prev) =>
                 prev.map((node) =>
-                    node.id === nodeId ? { ...node, metadata: { ...node.metadata, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: supportsImageBackground(generationConfig) ? generationConfig.imageBackground : undefined, imageReference: generationConfig.imageReference, imageResolution: generationConfig.imageResolution, count: getGenerationCount(generationConfig.count) } } : node,
+                    node.id === nodeId ? { ...node, metadata: { ...node.metadata, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: supportsImageBackground(generationConfig) ? generationConfig.imageBackground : undefined, imageReference: generationConfig.imageReference, imageResolution: generationConfig.imageResolution, imageSeries: generationConfig.imageSeries, count: getGenerationCount(generationConfig.count) } } : node,
                 ),
             );
             if (markSourceStatus) setNodes((prev) => prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, prompt: statusPrompt, status: NODE_STATUS_LOADING, errorDetails: undefined } } : node)));
@@ -2594,6 +2594,7 @@ function InfiniteCanvasPage() {
                           imageBackground: savedImageMetadata.imageBackground || effectiveConfig.imageBackground,
                           imageReference: savedImageMetadata.imageReference || effectiveConfig.imageReference,
                           imageResolution: savedImageMetadata.imageResolution || effectiveConfig.imageResolution,
+                          imageSeries: savedImageMetadata.imageSeries || effectiveConfig.imageSeries,
                           size: savedImageMetadata.size || effectiveConfig.size,
                           count: "1",
                       }
@@ -2681,7 +2682,7 @@ function InfiniteCanvasPage() {
                 const imageConfig = NODE_DEFAULT_SIZE[CanvasNodeType.Image];
                 const imageSize = fitNodeSize(uploadedImage.width, uploadedImage.height, imageConfig.width, imageConfig.height);
                 const generationMetadata = savedImageMetadata?.generationType
-                    ? { generationType: savedImageMetadata.generationType, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: supportsImageBackground(generationConfig) ? generationConfig.imageBackground : undefined, imageReference: generationConfig.imageReference, imageResolution: generationConfig.imageResolution, count: savedImageMetadata.count || 1, references: savedImageMetadata.references }
+                    ? { generationType: savedImageMetadata.generationType, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: supportsImageBackground(generationConfig) ? generationConfig.imageBackground : undefined, imageReference: generationConfig.imageReference, imageResolution: generationConfig.imageResolution, imageSeries: generationConfig.imageSeries, count: savedImageMetadata.count || 1, references: savedImageMetadata.references }
                     : buildImageGenerationMetadata(useReferenceImages ? "edit" : "generation", generationConfig, 1, retryImages);
                 setNodes((prev) =>
                     prev.map((item) =>
@@ -3412,6 +3413,7 @@ function buildImageGenerationMetadata(type: CanvasImageGenerationType, config: A
         imageBackground: supportsImageBackground(config) ? config.imageBackground : undefined,
         imageReference: config.imageReference,
         imageResolution: config.imageResolution,
+        imageSeries: config.imageSeries,
         count,
         references: references.map(referenceUrl).filter((url): url is string => Boolean(url)),
     };
@@ -3534,6 +3536,7 @@ function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | undefine
         imageBackground: node?.metadata?.imageBackground || config.imageBackground || defaultConfig.imageBackground,
         imageReference: node?.metadata?.imageReference || config.imageReference || defaultConfig.imageReference,
         imageResolution: node?.metadata?.imageResolution || config.imageResolution || defaultConfig.imageResolution,
+        imageSeries: node?.metadata?.imageSeries || config.imageSeries || defaultConfig.imageSeries,
         size: node?.metadata?.size || config.size || defaultConfig.size,
         videoSeconds: node?.metadata?.seconds || config.videoSeconds || defaultConfig.videoSeconds,
         vquality: node?.metadata?.vquality || config.vquality || defaultConfig.vquality,

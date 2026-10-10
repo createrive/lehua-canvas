@@ -44,8 +44,10 @@ export type CanvasNodeMetadata = {
     imageBackground?: string;
     /** Midjourney only: the role its reference images played for this generation. */
     imageReference?: string;
-    /** 怪兽AI's gpt-image-2.5 / gemini-nano-banana-2.1: the resolution tier (1K / 2K / 4K) for this generation. */
+    /** 怪兽AI's gpt-image-2.5 / gemini-nano-banana-2.1 / 沧源 gpt-image-2-x / 2.5-x: the resolution tier (1K / 2K / 4K) for this generation. */
     imageResolution?: string;
+    /** 沧源的 gpt-image-2.5-x：这次生成用的产品线（flare / sunburst）。 */
+    imageSeries?: string;
     count?: number;
     seconds?: string;
     vquality?: string;

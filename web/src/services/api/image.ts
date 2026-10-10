@@ -259,8 +259,9 @@ function asyncRequestSize(config: AiConfig, quality: string | undefined, hasMask
     // masked edit — the mask is pixel-aligned to the source, so the source defines the canvas and
     // snapping its real ratio onto the list would recompose the picture. (The tiered SKUs take the
     // gpt-image-2 path below, which converts the ratio to pixels inside the tier budget.)
-    // gemini-nano-banana-2.1 lists exactly the same ten ratios (and takes no mask at all).
-    if (isTierlessGptImage25Model(config) || isNanoBanana21Model(config.model)) {
+    // The quality-tier Gemini models (nano-banana-2.1, 3-pro, 3.1-flash) list exactly the same ten
+    // ratios (and take no mask at all).
+    if (isTierlessGptImage25Model(config) || isGeminiQualityTierModel(config.model)) {
         return hasMask ? undefined : snapRequestRatio(config.size, GPT_IMAGE_25_RATIO_OPTIONS);
     }
     if (isFireflyImageModel(config)) {
@@ -303,37 +304,59 @@ function isTierlessGptImage25Model(config: AiConfig) {
     return isGptImage25Model(config) && !imageResolutionTier(config);
 }
 
-// gpt-image-2.5's ratios (gemini-nano-banana-2.1's too): the shared presets plus 21:9. "auto" is
-// expressed by sending no size.
+// gpt-image-2.5's ratios (gemini-nano-banana-2.1's and the Gemini-format channels' too): the shared
+// presets plus 21:9. "auto" is expressed by sending no size.
 const GPT_IMAGE_25_RATIO_OPTIONS = [...IMAGE_RATIO_OPTIONS, { value: "21:9", width: 21, height: 9 }];
 const GPT_IMAGE_25_MAX_REFERENCES = 9;
 
 // The Adobe Firefly async families on this relay (gpt-image-2*, nano-banana-*), gpt-image-2.5
 // included, share the same call convention: async task, tier read off the model name, result fetched
-// via the /content endpoint.
+// via the /content endpoint. gemini-3-pro / 3.1-flash-image-preview on the relay follow the same convention.
 function isFireflyImageModel(config: AiConfig) {
     const model = (config.model || config.imageModel || "").toLowerCase();
-    return model.includes("gpt-image-2") || model.includes("nano-banana");
+    return model.includes("gpt-image-2") || model.includes("nano-banana") || isGeminiQualityTierModel(model);
 }
 
 /**
- * gemini-nano-banana-2.1：一个模型名同时管 1K / 2K / 4K。和 nano-banana 带档位的走同一份统一 JSON 契约，
- * 区别在清晰度不看模型名，而是发 `quality: 1k | 2k | 4k`（由面板的「分辨率」选）。`size` 只能是 10 种比例
- * 之一，n 只能为 1，参考图最多 14 张，不支持蒙版。
+ * 沧源的 gemini-nano-banana-2.1、gemini-3-pro-image-preview、gemini-3.1-flash-image-preview：一个模型名同时管
+ * 1K / 2K / 4K。和 nano-banana 带档位的走同一份统一 JSON 契约，区别在清晰度不看模型名，而是发
+ * `quality: 1k | 2k | 4k`（由面板的「分辨率」选，不发 web、不发 tier）。`size` 只能是 10 种比例之一，n 只能为 1，参考图最多
+ * 14 张，不支持蒙版。同名模型在 Gemini 调用格式的渠道上走原生接口，那条路径先分流，不经过这里。
  */
+export function isGeminiQualityTierModel(model: string) {
+    return /nano-banana-2\.1|gemini-3-pro-image|gemini-3\.1-flash-image/i.test(model || "");
+}
+const GEMINI_QUALITY_TIER_MAX_REFERENCES = 14;
+
+/** 只有 nano-banana-2.1 认 Gemini 原生接口的思考档。 */
 export function isNanoBanana21Model(model: string) {
     return (model || "").toLowerCase().includes("nano-banana-2.1");
 }
-const NANO_BANANA_21_MAX_REFERENCES = 14;
 
 /**
- * 一个模型名同时管 1K / 2K / 4K 的（怪兽AI 的 gpt-image-2.5、gemini-nano-banana-2.1）由面板的「分辨率」
+ * 一个模型名同时管 1K / 2K / 4K 的（怪兽AI 的 gpt-image-2.5，沧源的 Gemini 图像模型、gpt-image-2-x / 2.5-x）
+ * 由面板的「分辨率」
  * 选档位，存在 config.imageResolution。
  */
 export const IMAGE_RESOLUTIONS = ["1K", "2K", "4K"];
 
 export function selectedImageResolution(config: AiConfig) {
     return IMAGE_RESOLUTIONS.includes(config.imageResolution) ? config.imageResolution : "4K";
+}
+
+/**
+ * 沧源的聚合模型 gpt-image-2-x / gpt-image-2.5-x：清晰度由 `tier` 选，2.5-x 还要用 `series`（flare |
+ * sunburst）选产品线。tier 为 1k / 2k / 4k 时和对应的 k 公共名完全相同，所以其余规则都走带档位的
+ * gpt-image-2 / 2.5。tier 还有个默认档 web，本站不用，只从面板的「分辨率」里取 1K / 2K / 4K。
+ */
+export function isGptImageAggregateModel(model: string) {
+    return /gpt-image-2(\.5)?-x$/i.test((model || "").trim());
+}
+
+export const IMAGE_SERIES = ["flare", "sunburst"];
+
+export function selectedImageSeries(config: AiConfig) {
+    return IMAGE_SERIES.includes(config.imageSeries) ? config.imageSeries : "sunburst";
 }
 
 /**
@@ -444,16 +467,27 @@ export function isMidjourneyModel(model: string) {
  *    显式像素（4K 的 1:1 → 2880x2880、9:16 → 2160x3840，和对方实测的尺寸一致）。
  *  - 同步的 OpenAI 接口：文生图 JSON /images/generations，参考图和蒙版 multipart /images/edits。
  * 同名模型只能靠渠道分开，所以认的是渠道 baseUrl，不是模型名；判断前要先用 `渠道id::模型名` 找回渠道。
+ * 同一家的 Gemini 模型要单独建一个 Gemini 调用格式的渠道，走原生 generateContent，不算在这里。
  */
 const EAHENG_IMAGE_HOST = "eaheng.com";
 
-function isEahengImageConfig(requestConfig: AiConfig) {
-    return requestConfig.baseUrl.toLowerCase().includes(EAHENG_IMAGE_HOST);
+function isEahengImageConfig(requestConfig: Pick<AiConfig, "baseUrl" | "apiFormat">) {
+    return requestConfig.apiFormat !== "gemini" && requestConfig.baseUrl.toLowerCase().includes(EAHENG_IMAGE_HOST);
 }
 
 /** 面板、结果卡片用：手上只有完整配置和编码后的模型值。 */
 export function isEahengImageModel(config: AiConfig, model: string) {
-    return Boolean(model) && resolveModelChannel(config, model).baseUrl.toLowerCase().includes(EAHENG_IMAGE_HOST);
+    return Boolean(model) && isEahengImageConfig(resolveModelChannel(config, model));
+}
+
+/** 渠道调用格式是 Gemini 的生图模型：参数走 generationConfig.imageConfig，没有画质、背景。 */
+export function isGeminiImageModel(config: AiConfig, model: string) {
+    return Boolean(model) && resolveModelChannel(config, model).apiFormat === "gemini";
+}
+
+/** Gemini 3 一代（Pro、3.1 Flash、怪兽的 nano-banana-2.1）才认 imageSize；2.5 Flash Image 只认比例。 */
+export function supportsGeminiImageSize(model: string) {
+    return /gemini-3|nano-banana/i.test(model);
 }
 
 /** 只有带 -high / -max 后缀的才认 quality，不带后缀的发了也是 medium。 */
@@ -504,7 +538,7 @@ export function supportsImageBackground(config: AiConfig, model = config.model) 
     const value = (model || "").toLowerCase();
     // The tier-less gpt-image-2.5 is the one SKU in the family without a background parameter; its
     // -1k/-2k/-4k siblings carry the full gpt-image-2 field set.
-    return value.includes("gpt-image-2") && (!value.includes("gpt-image-2.5") || /(1k|2k|4k)/.test(value));
+    return value.includes("gpt-image-2") && (!value.includes("gpt-image-2.5") || /(1k|2k|4k)/.test(value) || isGptImageAggregateModel(value));
 }
 
 /**
@@ -602,7 +636,7 @@ function stripUnsupportedMidjourneyFlags(prompt: string, config: AiConfig) {
 // Both the tiered Firefly SKUs and Midjourney render exactly one submission per call: `n` may not be
 // raised (Midjourney returns its 4 images from that single n=1 submission).
 function imageRequestCount(config: AiConfig, n: number) {
-    return imageResolutionTier(config) || isMidjourneyImageModel(config) || isNanoBanana21Model(config.model) ? 1 : n;
+    return imageResolutionTier(config) || isMidjourneyImageModel(config) || isGeminiQualityTierModel(config.model) ? 1 : n;
 }
 
 /**
@@ -614,6 +648,7 @@ function imageRequestCount(config: AiConfig, n: number) {
 function imageResolutionTier(config: AiConfig): "1K" | "2K" | "4K" | undefined {
     if (!isFireflyImageModel(config)) return undefined;
     const model = (config.model || config.imageModel || "").toLowerCase();
+    if (isGptImageAggregateModel(model)) return selectedImageResolution(config) as "1K" | "2K" | "4K";
     if (model.includes("4k")) return "4K";
     if (model.includes("2k")) return "2K";
     if (model.includes("1k")) return "1K";
@@ -634,7 +669,7 @@ function isRatioSizeImageModel(config: AiConfig) {
 // Every gpt-image-2 / 2.5 shape, nano-banana and Midjourney go through the unified JSON
 // /images/generations task (it honors reference images via `images[]`, unlike multipart /edits).
 function usesUnifiedImageJson(config: AiConfig) {
-    return Boolean(imageResolutionTier(config)) || isRatioSizeImageModel(config) || isMidjourneyImageModel(config) || isNanoBanana21Model(config.model);
+    return Boolean(imageResolutionTier(config)) || isRatioSizeImageModel(config) || isMidjourneyImageModel(config) || isGeminiQualityTierModel(config.model);
 }
 
 // gpt-image-2 detail-rendering quality (independent of resolution), default high. A value from
@@ -835,10 +870,10 @@ function shouldFetchTaskContentImage(config: AiConfig) {
     return isFireflyImageModel(config);
 }
 
-// Midjourney's, gpt-image-2.5's and gemini-nano-banana-2.1's model pages all ask for a 5-10s polling
+// Midjourney's, gpt-image-2.5's and the quality-tier Gemini models' pages all ask for a 5-10s polling
 // interval; the other families are fine at 2s.
 function imageTaskPollIntervalMs(config: AiConfig) {
-    return isMidjourneyImageModel(config) || isGptImage25Model(config) || isNanoBanana21Model(config.model) ? 5000 : 2000;
+    return isMidjourneyImageModel(config) || isGptImage25Model(config) || isGeminiQualityTierModel(config.model) ? 5000 : 2000;
 }
 
 /**
@@ -1399,12 +1434,12 @@ async function requestGeminiImages(config: AiConfig, prompt: string, references:
 async function requestGeminiImagesOnce(config: AiConfig, prompt: string, references: ReferenceImage[], options?: RequestOptions) {
     const parts: GeminiPart[] = [{ text: prompt }];
     for (const image of references) {
-        parts.push(toGeminiImagePart(await imageToDataUrl(image)));
+        parts.push(toGeminiImagePart(await compressReferenceImage(await imageToDataUrl(image), GEMINI_REFERENCE_MAX_BYTES)));
     }
     const response = await axios.post<GeminiPayload>(
         geminiApiUrl(config, "generateContent"),
         {
-            ...toGeminiBody(config, [{ role: "user", content: prompt }], { generationConfig: { responseModalities: ["TEXT", "IMAGE"] } }),
+            ...toGeminiBody(config, [{ role: "user", content: prompt }], { generationConfig: geminiImageGenerationConfig(config) }),
             contents: [{ role: "user", parts }],
         },
         { headers: geminiHeaders(config), signal: options?.signal },
@@ -1412,20 +1447,43 @@ async function requestGeminiImagesOnce(config: AiConfig, prompt: string, referen
     return parseGeminiImagePayload(response.data);
 }
 
+// 怪兽单张参考图（base64 之后）超过 7MB 会直接断开连接，留点余量。
+const GEMINI_REFERENCE_MAX_BYTES = 6 * 1024 * 1024;
+const GEMINI_MAX_REFERENCES = 14;
+
+/**
+ * 比例只发 10 种预设之一（不传时模型自己挑横竖），清晰度来自面板的「分辨率」。思考档只有怪兽的
+ * nano-banana-2.1 认，Pro / 3.1 发了也没回显，所以只给它发，固定最高档。
+ */
+function geminiImageGenerationConfig(config: AiConfig) {
+    const aspectRatio = snapRequestRatio(config.size, GPT_IMAGE_25_RATIO_OPTIONS);
+    const imageSize = supportsGeminiImageSize(config.model) ? selectedImageResolution(config) : undefined;
+    return {
+        responseModalities: ["TEXT", "IMAGE"],
+        ...(aspectRatio || imageSize ? { imageConfig: { ...(aspectRatio ? { aspectRatio } : {}), ...(imageSize ? { imageSize } : {}) } } : {}),
+        ...(isNanoBanana21Model(config.model) ? { thinkingConfig: { thinkingLevel: "high" } } : {}),
+    };
+}
+
+/**
+ * parts 的段数和顺序都不固定：怪兽常同时回 inlineData 和同一张图的 fileData，复杂编辑还会先回几张
+ * 中间稿。所以只取最后一张 inlineData，没有才退到 fileUri。没出图时把拦截原因或模型的文字回复报出来。
+ */
 function parseGeminiImagePayload(payload: GeminiPayload) {
     validateGeminiPayload(payload);
-    const images =
-        payload.candidates
-            ?.flatMap((candidate) => candidate.content?.parts || [])
-            .map((part) => {
-                const inlineData = part.inlineData || (part.inline_data ? { mimeType: part.inline_data.mimeType || part.inline_data.mime_type, data: part.inline_data.data } : undefined);
-                if (inlineData?.data) return `data:${inlineData.mimeType || "image/png"};base64,${inlineData.data}`;
-                return part.fileData?.fileUri || null;
-            })
-            .filter((value): value is string => Boolean(value))
-            .map((dataUrl) => ({ id: nanoid(), dataUrl })) || [];
-    if (!images.length) throw new Error("Gemini 接口没有返回图片");
-    return images;
+    const candidates = payload.candidates || [];
+    const parts = candidates.flatMap((candidate) => candidate.content?.parts || []);
+    const inlineData = parts
+        .map((part) => part.inlineData || (part.inline_data ? { mimeType: part.inline_data.mimeType || part.inline_data.mime_type, data: part.inline_data.data } : undefined))
+        .filter((data) => data?.data)
+        .pop();
+    const image = inlineData ? `data:${inlineData.mimeType || "image/png"};base64,${inlineData.data}` : parts.map((part) => part.fileData?.fileUri).filter(Boolean).pop();
+    if (image) return [{ id: nanoid(), dataUrl: image }];
+    const blocked = candidates.map((candidate) => candidate.finishReason).find((reason) => reason && reason !== "STOP");
+    if (blocked) throw new Error(`Gemini 中途拒绝生成（${blocked}），换个说法再试`);
+    const text = parts.map((part) => part.text || "").join("").trim();
+    if (text) throw new Error(`Gemini 没有出图，模型回复：${text.slice(0, 300)}`);
+    throw new Error("Gemini 没有返回图片，多半是被内容审核拦下（不计费），可以直接重试");
 }
 
 /** The size/quality fields each model family accepts, per its own model page. */
@@ -1440,8 +1498,9 @@ function imageGenerationModelFields(requestConfig: AiConfig, requestSize: string
             ...(midjourney.reference ? { reference: midjourney.reference } : {}),
         };
     }
-    // gemini-nano-banana-2.1: a whitelisted ratio in `size`, the tier in `quality` (lowercase k).
-    if (isNanoBanana21Model(requestConfig.model)) {
+    // The quality-tier Gemini models (nano-banana-2.1, 3-pro, 3.1-flash): a whitelisted ratio in `size`,
+    // the tier in `quality` (lowercase k).
+    if (isGeminiQualityTierModel(requestConfig.model)) {
         return { ...(requestSize ? { size: requestSize } : {}), quality: selectedImageResolution(requestConfig).toLowerCase() };
     }
     const tier = imageResolutionTier(requestConfig);
@@ -1449,7 +1508,11 @@ function imageGenerationModelFields(requestConfig: AiConfig, requestSize: string
         return isGptImage2Model(requestConfig)
             ? // gpt-image-2 -1k/-2k/-4k: convert the ratio to an explicit `size` within the tier's
               // pixel budget, plus the quality knob. (aspect_ratio is unreliable upstream.)
-              { ...(gptImageTierSize(requestSize, tier) ? { size: gptImageTierSize(requestSize, tier) } : {}), quality: gptImageQuality(requestConfig) }
+              {
+                  ...(gptImageTierSize(requestSize, tier) ? { size: gptImageTierSize(requestSize, tier) } : {}),
+                  quality: gptImageQuality(requestConfig),
+                  ...(isGptImageAggregateModel(requestConfig.model) ? { ...(isGptImage25Model(requestConfig) ? { series: selectedImageSeries(requestConfig) } : {}), tier: tier.toLowerCase() } : {}),
+              }
             : // nano-banana: a whitelisted ratio in `size`, with the tier read off the model name.
               // aspect_ratio / image_size / output_resolution are named in the unified contract as
               // fields that are NOT part of it, so none of them may be sent.
@@ -1550,6 +1613,7 @@ export async function createEditTask(config: AiConfig, prompt: string, reference
     assertOnline();
     if (requestConfig.apiFormat === "gemini") {
         if (mask) throw new Error("Gemini 调用格式暂不支持蒙版编辑");
+        if (references.length > GEMINI_MAX_REFERENCES) throw new Error(`Gemini 最多支持 ${GEMINI_MAX_REFERENCES} 张参考图，请减少参考图数量`);
         try {
             // 同上：Gemini 没有任务 ID，刷新不可恢复。
             return { images: await requestGeminiImages(requestConfig, requestPrompt, references, n, options) };
@@ -1568,9 +1632,9 @@ export async function createEditTask(config: AiConfig, prompt: string, reference
     if (isGptImage25Model(requestConfig) && references.length > GPT_IMAGE_25_MAX_REFERENCES) {
         throw new Error(`gpt-image-2.5 最多支持 ${GPT_IMAGE_25_MAX_REFERENCES} 张参考图，请减少参考图数量`);
     }
-    if (isNanoBanana21Model(requestConfig.model)) {
-        if (mask) throw new Error("gemini-nano-banana-2.1 不支持蒙版编辑，请换用其他模型");
-        if (references.length > NANO_BANANA_21_MAX_REFERENCES) throw new Error(`gemini-nano-banana-2.1 最多支持 ${NANO_BANANA_21_MAX_REFERENCES} 张参考图，请减少参考图数量`);
+    if (isGeminiQualityTierModel(requestConfig.model)) {
+        if (mask) throw new Error(`${requestConfig.model} 不支持蒙版编辑，请换用其他模型`);
+        if (references.length > GEMINI_QUALITY_TIER_MAX_REFERENCES) throw new Error(`${requestConfig.model} 最多支持 ${GEMINI_QUALITY_TIER_MAX_REFERENCES} 张参考图，请减少参考图数量`);
     }
     try {
         // 怪兽AI：OpenAI 原生的 multipart /edits。蒙版编辑的输出比例跟源图走，面板上的比例不管用。

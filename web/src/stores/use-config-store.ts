@@ -44,8 +44,10 @@ export type AiConfig = {
     imageBackground: string;
     /** Midjourney only: what role its reference images play (image | style | edit | moodboard). */
     imageReference: string;
-    /** The resolution tier (1K / 2K / 4K) for models whose one name serves all three: 怪兽AI's gpt-image-2.5, gemini-nano-banana-2.1. */
+    /** The resolution tier (1K / 2K / 4K) for models whose one name serves all three: 怪兽AI's gpt-image-2.5, gemini-nano-banana-2.1, 沧源 gpt-image-2-x / gpt-image-2.5-x. */
     imageResolution: string;
+    /** 沧源的聚合模型 gpt-image-2.5-x 用：产品线 flare | sunburst。 */
+    imageSeries: string;
     size: string;
     count: string;
     canvasImageCount: string;
@@ -103,6 +105,7 @@ export const defaultConfig: AiConfig = {
     imageBackground: "auto",
     imageReference: "image",
     imageResolution: "4K",
+    imageSeries: "sunburst",
     size: "1:1",
     count: "1",
     canvasImageCount: "3",
@@ -274,6 +277,7 @@ export const useConfigStore = create<ConfigStore>()(
                         imageBackground: config.imageBackground || defaultConfig.imageBackground,
                         imageReference: config.imageReference || defaultConfig.imageReference,
                         imageResolution: config.imageResolution || defaultConfig.imageResolution,
+                        imageSeries: config.imageSeries || defaultConfig.imageSeries,
                         canvasImageCount: config.canvasImageCount || "3",
                         imageModels: Array.isArray(persistedConfig.imageModels) ? normalizeModelList(config.imageModels, channels) : filterModelsByCapability(models, "image"),
                         videoModels: Array.isArray(persistedConfig.videoModels) ? normalizeModelList(config.videoModels, channels) : filterModelsByCapability(models, "video"),

@@ -76,7 +76,7 @@ type GenerationLog = {
     syncedAt?: number;
 };
 
-type GenerationLogConfig = Pick<AiConfig, "model" | "imageModel" | "quality" | "imageBackground" | "imageReference" | "imageResolution" | "size" | "count">;
+type GenerationLogConfig = Pick<AiConfig, "model" | "imageModel" | "quality" | "imageBackground" | "imageReference" | "imageResolution" | "imageSeries" | "size" | "count">;
 
 type UpdateAiConfig = <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
 
@@ -506,6 +506,7 @@ export default function ImagePage() {
         if (log.config.imageBackground) updateConfig("imageBackground", log.config.imageBackground);
         if (log.config.imageReference) updateConfig("imageReference", log.config.imageReference);
         if (log.config.imageResolution) updateConfig("imageResolution", log.config.imageResolution);
+        if (log.config.imageSeries) updateConfig("imageSeries", log.config.imageSeries);
         if (log.config.size) updateConfig("size", log.config.size);
         if (log.config.count) updateConfig("count", log.config.count);
         const images: GenerationResult[] = log.images.map((image) => ({ id: image.id, status: "success", image: { ...image, requestedBackground: image.requestedBackground || (supportsImageBackground(config, log.config.imageModel || log.model) ? log.config.imageBackground : undefined) } }));
@@ -1129,6 +1130,7 @@ function normalizeLogConfig(log: Partial<GenerationLog>): GenerationLogConfig {
         imageBackground: log.config?.imageBackground || "",
         imageReference: log.config?.imageReference || "",
         imageResolution: log.config?.imageResolution || "",
+        imageSeries: log.config?.imageSeries || "",
         size: log.config?.size || log.size || "",
         count: log.config?.count || String(log.imageCount || log.successCount || 1),
     };
@@ -1184,6 +1186,7 @@ function buildLog({
         imageBackground: config.imageBackground,
         imageReference: config.imageReference,
         imageResolution: config.imageResolution,
+        imageSeries: config.imageSeries,
         size: config.size,
         count: config.count,
     };
