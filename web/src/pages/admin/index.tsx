@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { useSession } from "@/hooks/use-session";
 import { createManagedUser, deleteManagedUser, fetchManagedUsers, updateManagedUser, type ManagedUser, type SessionRole } from "@/services/api/auth";
+import { DemoAccountCard } from "./components/demo-account-card";
 
 type CreateFormValues = { username: string; password: string; role: SessionRole };
 
@@ -146,6 +147,8 @@ export default function AdminPage() {
             {usersQuery.isError ? <p className="mb-4 text-sm text-red-500">{(usersQuery.error as Error).message}</p> : null}
 
             <Table<ManagedUser> rowKey="username" size="middle" columns={columns} dataSource={usersQuery.data || []} loading={usersQuery.isPending} pagination={false} locale={{ emptyText: "还没有用户，点右上角新建一个" }} />
+
+            <DemoAccountCard />
 
             <Modal title="新建用户" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={() => createForm.submit()} okText="创建" cancelText="取消" confirmLoading={createMutation.isPending} destroyOnHidden>
                 <Form form={createForm} layout="vertical" initialValues={{ role: "user" }} onFinish={(values) => createMutation.mutate(values)} className="pt-2">

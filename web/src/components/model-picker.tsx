@@ -139,7 +139,9 @@ function modelProviderGroups(config: AiConfig, models: string[], current: string
 
 function baseUrlHost(baseUrl: string) {
     try {
-        return new URL(baseUrl.trim()).hostname.toLowerCase();
+        const url = new URL(baseUrl.trim());
+        // 体验账号的渠道走本站代发，真正的中转站域名在 /api/relay/<域名> 这一段里。
+        return (url.pathname.match(/^\/api\/relay\/([^/:]+)/)?.[1] || url.hostname).toLowerCase();
     } catch {
         return baseUrl.trim().toLowerCase();
     }

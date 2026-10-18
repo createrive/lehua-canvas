@@ -61,6 +61,10 @@ export type WebdavSyncConfig = {
     lastSyncedAt: string;
 };
 
+/** 体验账号由服务端下发的渠道和模型选择；也是管理员保存体验配置时从本机配置里取的字段。 */
+export const DEMO_CONFIG_KEYS = ["channels", "model", "imageModel", "videoModel", "textModel", "audioModel", "imageModels", "videoModels", "textModels", "audioModels"] as const;
+export type DemoConfig = Pick<AiConfig, (typeof DEMO_CONFIG_KEYS)[number]>;
+
 export const CONFIG_STORE_KEY = "infinite-canvas:ai_config_store";
 export type ModelCapability = "image" | "video" | "text" | "audio";
 const CHANNEL_MODEL_SEPARATOR = "::";
@@ -128,6 +132,7 @@ type ConfigStore = {
     shouldPromptContinue: boolean;
     updateConfig: <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
     updateWebdavConfig: <K extends keyof WebdavSyncConfig>(key: K, value: WebdavSyncConfig[K]) => void;
+    applyDemoConfig: (demo: DemoConfig) => void;
     isAiConfigReady: (config: AiConfig, model: string) => boolean;
     openConfigDialog: (shouldPromptContinue?: boolean) => void;
     setConfigDialogOpen: (isOpen: boolean) => void;
@@ -184,6 +189,8 @@ function isAiConfigReady(config: AiConfig, model: string) {
 // keys on every restart. IndexedDB survives, so the config now lives alongside the stored images.
 // getItem migrates any existing localStorage value on first read; setItem mirrors to localStorage.
 const configPersistStore = localforage.createInstance({ name: "infinite-canvas", storeName: "config" });
+// 体验账号的配置只放内存不落盘：在自己电脑上点了体验链接，也不会把本机原来的渠道和 Key 覆盖掉。
+let persistPaused = false;
 const indexedDbConfigStorage = {
     getItem: async (name: string): Promise<string | null> => {
         const stored = await configPersistStore.getItem<string>(name);
@@ -197,6 +204,7 @@ const indexedDbConfigStorage = {
         }
     },
     setItem: async (name: string, value: string): Promise<void> => {
+        if (persistPaused) return;
         await configPersistStore.setItem(name, value);
         try {
             localStorage.setItem(name, value);
@@ -236,6 +244,10 @@ export const useConfigStore = create<ConfigStore>()(
                         [key]: value,
                     },
                 })),
+            applyDemoConfig: (demo) => {
+                persistPaused = true;
+                set((state) => ({ config: { ...state.config, ...demo, baseUrl: demo.channels[0]?.baseUrl || "", apiKey: "", models: modelOptionsFromChannels(demo.channels) } }));
+            },
             isAiConfigReady: (config, model) => isAiConfigReady(config, model),
             openConfigDialog: (shouldPromptContinue = false) => set({ isConfigOpen: true, shouldPromptContinue }),
             setConfigDialogOpen: (isConfigOpen) => set({ isConfigOpen }),

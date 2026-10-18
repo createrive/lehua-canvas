@@ -30,7 +30,7 @@ async function withTable(env, run) {
 }
 
 function guard({ env, data }) {
-    if (!env.DB || !env.SYNC || !data.session) return json({ error: "未开启云端同步" }, 501);
+    if (!env.DB || !env.SYNC || !data.session || data.session.role === "demo") return json({ error: "未开启云端同步" }, 501);
     return null;
 }
 

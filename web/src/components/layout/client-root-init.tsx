@@ -4,6 +4,7 @@ import { App } from "antd";
 
 import { createModelChannel, useConfigStore } from "@/stores/use-config-store";
 import { usePromptSourceScheduler } from "@/hooks/use-prompt-source-scheduler";
+import { useSession } from "@/hooks/use-session";
 
 export function ClientRootInit({ children }: { children: ReactNode }) {
     const { message } = App.useApp();
@@ -11,9 +12,17 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
     const updateConfig = useConfigStore((state) => state.updateConfig);
     const config = useConfigStore((state) => state.config);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
+    const hydrated = useConfigStore((state) => state.hydrated);
+    const applyDemoConfig = useConfigStore((state) => state.applyDemoConfig);
+    const demo = useSession().data?.demo;
 
     // Warms every enabled source on mount, then keeps due ones fresh on the configured interval.
     usePromptSourceScheduler();
+
+    // 体验账号：等本机配置读完再盖上服务端下发的演示渠道，否则读出来的本机配置会把它覆盖回去。
+    useEffect(() => {
+        if (hydrated && demo) applyDemoConfig(demo);
+    }, [applyDemoConfig, demo, hydrated]);
 
     useEffect(() => {
         if (handledConfigParams.current) return;

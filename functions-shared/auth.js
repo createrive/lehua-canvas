@@ -24,7 +24,16 @@ const CREATE_TABLES = [
     count INTEGER NOT NULL,
     window_start INTEGER NOT NULL
 )`,
+    // 体验账号只有一行：体验链接的口令、演示渠道（含真 Key，只在服务端用）、换口令的时间。
+    `CREATE TABLE IF NOT EXISTS demo_account (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    token TEXT NOT NULL,
+    config TEXT NOT NULL,
+    token_changed_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+)`,
 ];
+export const DEMO_USERNAME = "体验账号";
 // 防暴力猜密码：15 分钟内同一用户名错 5 次、或同一 IP 错 20 次，就锁到这个窗口结束。
 // 按用户名锁意味着别人能故意输错把某个账号锁 15 分钟，小名单站点接受这个代价。
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
@@ -108,7 +117,7 @@ async function readSessionToken(env, token) {
         return null;
     }
     if (!claims?.u || typeof claims.exp !== "number" || claims.exp <= now()) return null;
-    return { username: claims.u, role: claims.r === "admin" ? "admin" : "user", issuedAt: claims.iat || 0 };
+    return { username: claims.u, role: claims.r === "admin" || claims.r === "demo" ? claims.r : "user", issuedAt: claims.iat || 0 };
 }
 
 function readCookie(request, name) {
@@ -245,10 +254,38 @@ export function clearLoginFailures(env, keys) {
     return withAuthTables(env, () => env.DB.prepare("DELETE FROM login_failures WHERE id = ?").bind(keys[0]).run());
 }
 
+export function findDemo(env) {
+    return withAuthTables(env, async () => {
+        const row = await env.DB.prepare("SELECT token, config, token_changed_at, updated_at FROM demo_account WHERE id = 1").first();
+        return row ? { token: row.token, config: JSON.parse(row.config), tokenChangedAt: row.token_changed_at, updatedAt: row.updated_at } : null;
+    });
+}
+
+export function saveDemo(env, { token, config, tokenChangedAt }) {
+    return withAuthTables(env, () =>
+        env.DB.prepare(
+            "INSERT INTO demo_account (id, token, config, token_changed_at, updated_at) VALUES (1, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET token = excluded.token, config = excluded.config, token_changed_at = excluded.token_changed_at, updated_at = excluded.updated_at",
+        )
+            .bind(token, JSON.stringify(config), tokenChangedAt, now())
+            .run(),
+    );
+}
+
+export function deleteDemo(env) {
+    return withAuthTables(env, () => env.DB.prepare("DELETE FROM demo_account WHERE id = 1").run());
+}
+
 // 每个受控请求都回查一次名单：停用、改密、删除都是下一个请求立刻生效。
 export async function resolveSession(request, env) {
     const claims = await readSessionToken(env, readCookie(request, SESSION_COOKIE));
     if (!claims) return null;
+
+    // 体验账号不在名单里：停用或换了体验链接，之前签发的体验会话一律作废。
+    if (claims.role === "demo") {
+        const demo = env?.DB ? await findDemo(env).catch(() => null) : null;
+        if (!demo || demo.tokenChangedAt > claims.issuedAt) return null;
+        return { username: DEMO_USERNAME, role: "demo", isRoot: false, demo: demo.config };
+    }
 
     const root = getRootAdmin(env);
     if (root && claims.username === root.username) return { username: root.username, role: "admin", isRoot: true };

@@ -9,7 +9,8 @@ export async function onRequest(context) {
     if (!isGateEnabled(env)) return next();
 
     const { pathname } = new URL(request.url);
-    if (PUBLIC_PATHS.has(pathname)) return next();
+    // 体验链接本身就是登录入口，口令对不对由 functions/demo/[token].js 判断。
+    if (PUBLIC_PATHS.has(pathname) || pathname.startsWith("/demo/")) return next();
     // 参考图要交给中转站服务端匿名抓取，读取必须免门禁；写入的 /api/uploads 没有尾斜杠，仍要登录。
     if (request.method === "GET" && pathname.startsWith("/api/uploads/")) return next();
 

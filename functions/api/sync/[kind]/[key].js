@@ -9,7 +9,7 @@ const MAX_BYTES = 50 * 1024 * 1024;
 function objectKey({ env, params, data }) {
     const kind = String(params.kind);
     const key = String(params.key);
-    if (!env.SYNC || !data.session || !KINDS.has(kind) || !KEY_PATTERN.test(key)) return "";
+    if (!env.SYNC || !data.session || data.session.role === "demo" || !KINDS.has(kind) || !KEY_PATTERN.test(key)) return "";
     return `${kind}/${data.session.username}/${key}`;
 }
 

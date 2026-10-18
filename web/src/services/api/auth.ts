@@ -1,13 +1,23 @@
+import type { DemoConfig, ModelChannel } from "@/stores/use-config-store";
+
 export type SessionRole = "admin" | "user";
 export type UserStatus = "active" | "suspended";
 
 export type SessionInfo = {
     enabled: boolean;
     username?: string;
-    role?: SessionRole;
+    role?: SessionRole | "demo";
     isRoot?: boolean;
     /** 服务端绑了 D1 和 R2，生图记录可以多端同步。 */
     sync?: boolean;
+    /** 只有体验账号有：渠道走本站 /api/relay 代发，Key 是渠道 id。 */
+    demo?: DemoConfig;
+};
+
+export type DemoSettings = {
+    token: string;
+    updatedAt: number;
+    channels: Array<Omit<ModelChannel, "apiKey"> & { hasKey: boolean }>;
 };
 
 export type ManagedUser = {
@@ -59,4 +69,17 @@ export function updateManagedUser(username: string, payload: { password?: string
 
 export function deleteManagedUser(username: string) {
     return requestJson(`/api/admin/users/${encodeURIComponent(username)}`, { method: "DELETE" });
+}
+
+export async function fetchDemoSettings() {
+    const { demo } = await requestJson<{ demo: DemoSettings | null }>("/api/admin/demo");
+    return demo;
+}
+
+export function saveDemoSettings(payload: { config?: DemoConfig; rotate?: boolean }) {
+    return requestJson("/api/admin/demo", { method: "PUT", body: JSON.stringify(payload) });
+}
+
+export function deleteDemoSettings() {
+    return requestJson("/api/admin/demo", { method: "DELETE" });
 }
