@@ -242,15 +242,24 @@ D1 表 `image_logs`（首次访问时自动建表，和 `users` 同一个库）�
 | `functions/api/admin/demo.js` | 管理员读取 / 保存 / 换链接 / 停用；GET 不回传 Key |
 | `functions/api/auth/session.js` | 体验会话返回 `demo`：Base URL 换成 `/api/relay/...`、Key 换成渠道 id，`sync: false` |
 | `web/src/pages/admin/components/demo-account-card.tsx` | `/admin` 里的「体验账号」：照搬本机渠道和模型选择，每条渠道可填体验专用 Key |
+| `functions/api/sync/demo-logs.js` | 体验示例记录：GET 体验会话和管理员可读，PUT（设为示例）/ DELETE（取消）只认管理员 |
+| `functions/api/sync/[kind]/[key].js` | 体验会话只能读 `demo/<kind>/<key>`；管理员带 `?demo=1` 写入这一份 |
 
 D1 表 `demo_account`（和 `users` 同库，按需自建）只有一行：`token`（体验链接口令）、`config`（渠道 JSON，含真 Key，以及各类模型的可选列表和当前选择）、`token_changed_at`（换链接时间，早于它签发的体验会话作废）、`updated_at`。
+
+体验示例：管理员在生图工作台点开自己的一条记录，结果区右上角「设为体验示例 / 取消体验示例」（只有开了同步的管理员看得到），列表里示例记录带「示例」标签。设为示例时从本机 IndexedDB 把结果图和参考图的原图、预览图（长边 2560）、缩略图（长边 512）传到 `SYNC` 桶的 `demo/img/`、`demo/preview/`、`demo/thumb/`，再写记录；别的设备同步来、本机没原图的，先从云端 `img/` 取回，已过 3 天就报错，到生成它的设备上设。体验会话打开生图工作台时取全量示例并进记录列表，结果网格是预览图、不显示「原图已过期」，下载、加入参考图、再次生成时取 `demo/img/` 原图。
+
+D1 表 `demo_logs`（和 `users` 同库，按需自建）：`id`（就是管理员那条记录的 id，主键）、`data`（记录 JSON，`serializeLog` 之后的，不含图片）、`updated_at`（毫秒，前端当作 `syncedAt` 用）。取消示例直接删行，不打删除标记。
 
 注意事项：
 
 - **代发路径里保留中转站域名是故意的**：前端按 `baseUrl.includes("cangyuansuanli.cn")` / `eaheng.com` 分流，模型下拉的分家标签也从 `/api/relay/<域名>` 取域名（`model-picker.tsx` 的 `baseUrlHost`）。新增按域名判断的逻辑时要让代发地址也能认出来。
 - 代发只发往该渠道自己的域名（路径里的域名必须等于渠道 Base URL 的域名），防止被改路径把真 Key 带到别的地址。请求和响应原样流过、不解析，不占 Workers CPU。
 - 前端的体验配置**只放内存不落盘**（`use-config-store.ts` 的 `persistPaused`）：在自己电脑上点体验链接，本机原来的渠道和 Key 不会被覆盖；退出体验账号刷新后恢复。
-- 体验账号不同步生图记录：会话返回 `sync: false`，两个 `/api/sync` 接口也拒绝体验会话，否则所有访客共用一份记录、谁都能删光。
+- 体验账号不同步生图记录：会话返回 `sync: false`，`/api/sync/image-logs` 拒绝体验会话，图片接口也只让它读 `demo/` 下的示例图，否则所有访客共用一份记录、谁都能删光。访客自己生成的记录照旧只存本机。
+- 体验示例**不写进本机 IndexedDB 记录库**，每次打开页面从服务端取（只有几条）：管理员在自己浏览器里打开体验链接时，示例不会覆盖或混进本机同 id 的记录。访客删除示例只在本机 `image_log_sync` 里记 `hidden:<id>`，换个浏览器或无痕窗口照样能看到。
+- **`demo/` 前缀故意不在桶的生命周期规则里**，示例图不过期；前端按 `demo` 标记跳过 `ORIGINAL_TTL_MS` / `THUMB_TTL_MS` 的过期判断。改生命周期规则时不要加一条覆盖整桶的规则。取消示例不删 R2 里的图（同一张图可能被别的示例当参考图用），留着也只有几张；要清理就到 R2 后台删 `demo/` 下的对象。
+- 管理员删除一条已是示例的记录时，示例一并取消，免得留下界面上再也管不到的示例。
 - 每日额度在中转站后台给体验 Key 设置，本站不另外计数。保存时没填体验 Key 的新渠道会用管理员本机的 Key，那条渠道就不受额度限制。
 - 管理员本机的渠道或模型改了之后，要在 `/admin` 点「更新渠道」，体验账号才会看到；体验浏览器刷新一次即生效。
 

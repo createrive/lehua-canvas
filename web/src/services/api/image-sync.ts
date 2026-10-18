@@ -26,10 +26,24 @@ export function isSyncImageUrl(url: string) {
     return url.startsWith("/api/sync/");
 }
 
-export async function uploadSyncImage(kind: SyncImageKind, storageKey: string, blob: Blob) {
-    await syncFetch(syncImageUrl(kind, storageKey), { method: "PUT", headers: { "content-type": blob.type.startsWith("image/") ? blob.type : "image/png" }, body: blob });
+/** demo 为真时写进体验示例那一份（只有管理员能写）。 */
+export async function uploadSyncImage(kind: SyncImageKind, storageKey: string, blob: Blob, demo = false) {
+    await syncFetch(`${syncImageUrl(kind, storageKey)}${demo ? "?demo=1" : ""}`, { method: "PUT", headers: { "content-type": blob.type.startsWith("image/") ? blob.type : "image/png" }, body: blob });
 }
 
 export async function downloadSyncImage(storageKey: string) {
     return (await syncFetch(syncImageUrl("img", storageKey))).blob();
+}
+
+export async function fetchDemoImageLogs() {
+    const response = await syncFetch("/api/sync/demo-logs", { cache: "no-store" });
+    return ((await response.json()) as { logs: Omit<SyncedImageLogRow, "deleted">[] }).logs;
+}
+
+export async function putDemoImageLog(log: { id: string }) {
+    await syncFetch("/api/sync/demo-logs", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: log.id, data: log }) });
+}
+
+export async function deleteDemoImageLog(id: string) {
+    await syncFetch(`/api/sync/demo-logs?id=${encodeURIComponent(id)}`, { method: "DELETE" });
 }

@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, BookOpen, CheckSquare, ClipboardPaste, Download, FolderPlus, History, ImagePlus, LoaderCircle, PenLine, Plus, SlidersHorizontal, Sparkles, Trash2, TriangleAlert, Upload } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, CheckSquare, ClipboardPaste, Download, FolderPlus, History, ImagePlus, LoaderCircle, PenLine, Plus, SlidersHorizontal, Sparkles, Star, Trash2, TriangleAlert, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { App, Button, Checkbox, Drawer, Empty, Image, Modal, Tag, Tooltip, Typography } from "antd";
 import localforage from "localforage";
@@ -21,10 +21,11 @@ import { nanoid } from "nanoid";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
 import { createEditTask, createGenerationTask, imageRequestBatches, imageResultSlotCount, imageTaskTimeoutMessage, pollImageTask, supportsImageBackground, type GeneratedImageItem, type ImageGenerationTask } from "@/services/api/image";
 import { useUnloadGuard } from "@/hooks/use-unload-guard";
+import { deleteDemoImageLog } from "@/services/api/image-sync";
 import { deleteStoredImages, fetchImageBlob, getImageBlob, storeGeneratedImage, uploadImage } from "@/services/image-storage";
 import { useAssetStore } from "@/stores/use-asset-store";
 import type { ReferenceImage } from "@/types/image";
-import { ensureLocalImage, pushImageLog, pushImageLogDeletes, resolveLogThumbUrl, resolveSyncedImage, syncImageLogs } from "./image-log-sync";
+import { ensureLocalImage, fetchDemoLogs, hideDemoLogs, publishDemoLog, pushImageLog, pushImageLogDeletes, resolveLogThumbUrl, resolveSyncedImage, syncImageLogs } from "./image-log-sync";
 
 type GeneratedImage = {
     id: string;
@@ -74,6 +75,8 @@ type GenerationLog = {
     images: GeneratedImage[];
     /** 从云端拉下来的记录才有：服务端写入时间，用来推算云端原图和缩略图还在不在。 */
     syncedAt?: number;
+    /** 管理员挑的体验示例：图在不过期的 demo/ 下，记录每次从服务端取，不进本机记录库。 */
+    demo?: boolean;
 };
 
 type GenerationLogConfig = Pick<AiConfig, "model" | "imageModel" | "quality" | "imageBackground" | "imageReference" | "imageResolution" | "imageSeries" | "size" | "count">;
@@ -99,7 +102,11 @@ export default function ImagePage() {
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
     const addAsset = useAssetStore((state) => state.addAsset);
-    const syncEnabled = Boolean(useSession().data?.sync);
+    const session = useSession().data;
+    const syncEnabled = Boolean(session?.sync);
+    const isDemo = session?.role === "demo";
+    // 设体验示例要把图传上云端，所以只给开了同步的管理员。
+    const canPickDemo = session?.role === "admin" && syncEnabled;
     const [prompt, setPrompt] = useState("");
     const [references, setReferences] = useState<ReferenceImage[]>([]);
     const promptRef = useRef<ImageReferenceMentionHandle>(null);
@@ -128,6 +135,11 @@ export default function ImagePage() {
     const [selectedLogIds, setSelectedLogIds] = useState<string[]>([]);
     const [previewLog, setPreviewLog] = useState<GenerationLog | null>(null);
     const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+    const [demoLogs, setDemoLogs] = useState<GenerationLog[]>([]);
+    const [demoSaving, setDemoSaving] = useState(false);
+    const demoLogIds = useMemo(() => new Set(demoLogs.map((log) => log.id)), [demoLogs]);
+    // 体验会话把示例并进记录列表；本机已有同一条时（管理员在自己浏览器里打开体验链接）用本机那条。
+    const visibleLogs = useMemo(() => (isDemo ? [...logs, ...demoLogs.filter((demo) => !logs.some((log) => log.id === demo.id))].sort((a, b) => b.createdAt - a.createdAt) : logs), [isDemo, logs, demoLogs]);
 
     const model = effectiveConfig.imageModel || effectiveConfig.model;
     const canGenerate = Boolean(prompt.trim());
@@ -155,6 +167,10 @@ export default function ImagePage() {
         document.addEventListener("visibilitychange", syncWhenVisible);
         return () => document.removeEventListener("visibilitychange", syncWhenVisible);
     }, [syncEnabled]);
+
+    useEffect(() => {
+        void loadDemoLogs();
+    }, [isDemo, canPickDemo]);
 
     // 离开本页时把在跑的轮询停掉。不停的话，这些请求会脱离组件继续跑，而再回到本页时
     // activeLogIdsRef 是全新的，同一条记录又会另起一路——两路都跑完，同一张图会被存两份。
@@ -465,6 +481,13 @@ export default function ImagePage() {
         const imageKeys = logs.filter((log) => selectedLogIds.includes(log.id)).flatMap((log) => log.images.map((image) => image.storageKey).filter((key): key is string => Boolean(key)));
         void Promise.all([deleteStoredImages(imageKeys), ...selectedLogIds.map((id) => logStore.removeItem(id))]).then(refreshLogs);
         if (syncEnabled) void pushImageLogDeletes(selectedLogIds);
+        // 体验示例：访客删掉只在本机藏起来；管理员删掉自己的记录时对应的示例一起取消，免得留下再也管不到的示例。
+        const demoIds = selectedLogIds.filter((id) => demoLogIds.has(id));
+        if (demoIds.length) {
+            setDemoLogs((value) => value.filter((log) => !demoIds.includes(log.id)));
+            if (isDemo) void hideDemoLogs(demoIds);
+            else void Promise.all(demoIds.map(deleteDemoImageLog)).catch((error) => message.error(`体验示例取消失败：${error instanceof Error ? error.message : "请稍后重试"}`));
+        }
         if (previewLog && selectedLogIds.includes(previewLog.id)) {
             setPreviewLog(null);
             setResults([]);
@@ -492,6 +515,27 @@ export default function ImagePage() {
         const nextLogs = await readStoredLogs();
         setLogs(nextLogs);
         return nextLogs;
+    };
+
+    // 体验会话取要显示的示例；管理员只需要知道哪些记录已是示例。
+    const loadDemoLogs = async () => {
+        if (!isDemo && !canPickDemo) return;
+        const items = await fetchDemoLogs<Partial<GenerationLog>>(canPickDemo).catch(() => null);
+        if (items) setDemoLogs(await Promise.all(items.map(normalizeLog)));
+    };
+
+    const toggleDemoLog = async (log: GenerationLog) => {
+        const picked = demoLogIds.has(log.id);
+        setDemoSaving(true);
+        try {
+            await (picked ? deleteDemoImageLog(log.id) : publishDemoLog(log.id));
+            await loadDemoLogs();
+            message.success(picked ? "已取消体验示例" : "已设为体验示例");
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "操作失败，请稍后重试");
+        } finally {
+            setDemoSaving(false);
+        }
     };
 
     const previewGenerationLog = async (target: GenerationLog) => {
@@ -574,7 +618,8 @@ export default function ImagePage() {
             <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 lg:grid-cols-[300px_minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[320px_minmax(0,1fr)]">
                 <aside className="thin-scrollbar hidden min-h-0 overflow-y-auto rounded-lg border border-stone-200 bg-card p-4 shadow-sm dark:border-stone-800 lg:block">
                     <LogPanel
-                        logs={logs}
+                        logs={visibleLogs}
+                        demoLogIds={demoLogIds}
                         selectedLogIds={selectedLogIds}
                         activeLogId={previewLog?.id}
                         onSelectedLogIdsChange={setSelectedLogIds}
@@ -698,7 +743,14 @@ export default function ImagePage() {
                             <div>
                                 <h2 className="text-xl font-semibold">生成结果</h2>
                             </div>
-                            {running ? <Tag className="m-0 px-2 py-1">等待 {formatDuration(elapsedMs)}</Tag> : null}
+                            <div className="flex items-center gap-2">
+                                {canPickDemo && previewLog && previewLog.status !== "生成中" ? (
+                                    <Button size="small" icon={<Star className="size-3.5" />} loading={demoSaving} onClick={() => void toggleDemoLog(previewLog)}>
+                                        {demoLogIds.has(previewLog.id) ? "取消体验示例" : "设为体验示例"}
+                                    </Button>
+                                ) : null}
+                                {running ? <Tag className="m-0 px-2 py-1">等待 {formatDuration(elapsedMs)}</Tag> : null}
+                            </div>
                         </div>
                         {results.length ? (
                             <div className="grid items-start gap-4 sm:grid-cols-2 2xl:grid-cols-3">
@@ -734,7 +786,8 @@ export default function ImagePage() {
             />
             <Drawer title="生成记录" placement="bottom" size="large" open={logsOpen} onClose={() => setLogsOpen(false)}>
                 <LogPanel
-                    logs={logs}
+                    logs={visibleLogs}
+                    demoLogIds={demoLogIds}
                     selectedLogIds={selectedLogIds}
                     activeLogId={previewLog?.id}
                     onSelectedLogIdsChange={setSelectedLogIds}
@@ -752,6 +805,7 @@ export default function ImagePage() {
             <AssetPickerModal open={assetPickerOpen} defaultTab="my-assets" onInsert={(payload) => void insertPickedAsset(payload)} onClose={() => setAssetPickerOpen(false)} />
             <Modal title="删除生成记录" open={deleteConfirmOpen} onCancel={() => setDeleteConfirmOpen(false)} onOk={deleteSelectedLogs} okText="删除" okButtonProps={{ danger: true }} cancelText="取消">
                 确定删除选中的 {selectedLogIds.length} 条生成记录吗？
+                {canPickDemo && selectedLogIds.some((id) => demoLogIds.has(id)) ? "其中的体验示例会一并取消。" : null}
             </Modal>
         </div>
     );
@@ -922,6 +976,7 @@ function updateResultAt(results: GenerationResult[], index: number, next: Partia
 
 function LogPanel({
     logs,
+    demoLogIds,
     selectedLogIds,
     activeLogId,
     onSelectedLogIdsChange,
@@ -930,6 +985,7 @@ function LogPanel({
     onPreviewLog,
 }: {
     logs: GenerationLog[];
+    demoLogIds: Set<string>;
     selectedLogIds: string[];
     activeLogId?: string;
     onSelectedLogIdsChange: (ids: string[]) => void;
@@ -965,6 +1021,7 @@ function LogPanel({
                     <LogCard
                         key={log.id}
                         log={log}
+                        demo={demoLogIds.has(log.id)}
                         selected={selectedLogIds.includes(log.id)}
                         active={activeLogId === log.id}
                         onSelectedChange={(checked) => onSelectedLogIdsChange(checked ? [...selectedLogIds, log.id] : selectedLogIds.filter((id) => id !== log.id))}
@@ -983,23 +1040,23 @@ function LogPanel({
 }
 
 /** 列表小图按需解析：只有渲染出来的卡片才去读缩略图，本机的第一次还要从原图生成一张。 */
-function LogThumb({ image, syncedAt }: { image: GeneratedImage; syncedAt?: number }) {
+function LogThumb({ image, syncedAt, demo }: { image: GeneratedImage; syncedAt?: number; demo?: boolean }) {
     const [src, setSrc] = useState("");
 
     useEffect(() => {
         let active = true;
-        void resolveLogThumbUrl(image, syncedAt).then((url) => {
+        void resolveLogThumbUrl(image, syncedAt, demo).then((url) => {
             if (active) setSrc(url);
         });
         return () => {
             active = false;
         };
-    }, [image.storageKey, image.dataUrl, syncedAt]);
+    }, [image.storageKey, image.dataUrl, syncedAt, demo]);
 
     return src ? <img src={src} alt="" loading="lazy" className="size-8 shrink-0 rounded-md object-cover" /> : <span className="size-8 shrink-0 rounded-md bg-stone-100 dark:bg-stone-800" />;
 }
 
-function LogCard({ log, selected, active, onSelectedChange, onClick }: { log: GenerationLog; selected: boolean; active: boolean; onSelectedChange: (checked: boolean) => void; onClick: () => void }) {
+function LogCard({ log, demo, selected, active, onSelectedChange, onClick }: { log: GenerationLog; demo: boolean; selected: boolean; active: boolean; onSelectedChange: (checked: boolean) => void; onClick: () => void }) {
     const thumbnails = log.images.slice(0, 4);
 
     return (
@@ -1016,7 +1073,7 @@ function LogCard({ log, selected, active, onSelectedChange, onClick }: { log: Ge
                         {thumbnails.length ? (
                             <div className="mt-2 flex gap-1 overflow-hidden">
                                 {thumbnails.map((image, index) => (
-                                    <LogThumb key={`${log.id}-${index}`} image={image} syncedAt={log.syncedAt} />
+                                    <LogThumb key={`${log.id}-${index}`} image={image} syncedAt={log.syncedAt} demo={log.demo} />
                                 ))}
                             </div>
                         ) : null}
@@ -1024,6 +1081,11 @@ function LogCard({ log, selected, active, onSelectedChange, onClick }: { log: Ge
                 </div>
                 <div className="grid justify-items-end gap-2">
                     <div className="flex gap-1">
+                        {demo ? (
+                            <Tag className="m-0 flex h-6 items-center rounded-md px-1.5 text-xs leading-none" color="gold">
+                                示例
+                            </Tag>
+                        ) : null}
                         {log.status === "生成中" ? (
                             <Tag className="m-0 flex h-6 items-center rounded-md px-1.5 text-xs leading-none" color="processing">
                                 生成中
@@ -1094,14 +1156,15 @@ async function normalizeLog(log: Partial<GenerationLog>): Promise<GenerationLog>
         tasks: log.tasks,
         images,
         syncedAt: log.syncedAt,
+        demo: log.demo,
     };
 }
 
 /** 打开记录时才解析它的图：本机有原图用原图，否则用云端预览图（参考图托盘用缩略图就够）。 */
 async function resolveLogImages(log: GenerationLog): Promise<GenerationLog> {
     const [references, images] = await Promise.all([
-        Promise.all(log.references.map(async (item) => ({ ...item, dataUrl: (await resolveSyncedImage(item, log.syncedAt)).thumbUrl }))),
-        Promise.all(log.images.map(async (item) => ({ ...item, ...(await resolveSyncedImage(item, log.syncedAt)) }))),
+        Promise.all(log.references.map(async (item) => ({ ...item, dataUrl: (await resolveSyncedImage(item, log.syncedAt, log.demo)).thumbUrl }))),
+        Promise.all(log.images.map(async (item) => ({ ...item, ...(await resolveSyncedImage(item, log.syncedAt, log.demo)) }))),
     ]);
     return { ...log, references, images };
 }

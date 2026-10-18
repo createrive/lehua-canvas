@@ -1,6 +1,6 @@
 import localforage from "localforage";
 
-import { downloadSyncImage, fetchSyncedImageLogs, isSyncImageUrl, pushSyncedImageLogs, syncImageUrl, uploadSyncImage } from "@/services/api/image-sync";
+import { downloadSyncImage, fetchDemoImageLogs, fetchSyncedImageLogs, isSyncImageUrl, pushSyncedImageLogs, putDemoImageLog, syncImageUrl, uploadSyncImage } from "@/services/api/image-sync";
 import { resizeImage } from "@/lib/image-utils";
 import { deleteStoredImages, getImageBlob, getImageThumbBlob, resolveImageThumbUrl, resolveImageUrl, setImageBlob } from "@/services/image-storage";
 
@@ -17,7 +17,7 @@ const PREVIEW_SIZE = 2560;
 const PULL_OVERLAP_MS = 60 * 1000;
 
 const logStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_generation_logs" });
-// 待补传的记录是 log:<id>，待推送的删除是 delete:<id>，各占一个键，免得并发读改写把别的 id 冲掉。
+// 待补传的记录是 log:<id>，待推送的删除是 delete:<id>，访客藏起来的体验示例是 hidden:<id>，各占一个键，免得并发读改写把别的 id 冲掉。
 const stateStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_log_sync" });
 const uploadedKeys = new Set<string>();
 let queue: Promise<unknown> = Promise.resolve();
@@ -57,19 +57,20 @@ export function syncImageLogs() {
 /**
  * 本机有原图就大图、小图都用本机的。没有的（别的设备同步来的）：dataUrl 3 天内是云端预览图，之后退到缩略图；
  * thumbUrl 是云端缩略图，超过 30 天两者都没了。originalExpired 标出云端原图是否已过 3 天，界面据此置灰下载等按钮。
+ * 体验示例（demo）的图在不过期的 demo/ 前缀下，一律按刚同步来算。
  */
-export async function resolveSyncedImage(item: { dataUrl: string; storageKey?: string }, syncedAt?: number) {
+export async function resolveSyncedImage(item: { dataUrl: string; storageKey?: string }, syncedAt?: number, demo = false) {
     const dataUrl = await resolveImageUrl(item.storageKey, item.dataUrl);
     if (dataUrl || !item.storageKey || !syncedAt) return { dataUrl, thumbUrl: dataUrl, originalExpired: false };
-    const age = Date.now() - syncedAt;
+    const age = demo ? 0 : Date.now() - syncedAt;
     const thumbUrl = age < THUMB_TTL_MS ? syncImageUrl("thumb", item.storageKey) : "";
     const originalExpired = age >= ORIGINAL_TTL_MS;
     return { dataUrl: originalExpired ? thumbUrl : syncImageUrl("preview", item.storageKey), thumbUrl, originalExpired };
 }
 
 /** 记录列表小图：本机有原图就用本机 512px 缩略图（第一次用到时生成），否则退到云端缩略图或记录里存的地址。 */
-export async function resolveLogThumbUrl(item: { dataUrl: string; storageKey?: string }, syncedAt?: number) {
-    return (item.storageKey && (await resolveImageThumbUrl(item.storageKey))) || (await resolveSyncedImage(item, syncedAt)).thumbUrl;
+export async function resolveLogThumbUrl(item: { dataUrl: string; storageKey?: string }, syncedAt?: number, demo = false) {
+    return (item.storageKey && (await resolveImageThumbUrl(item.storageKey))) || (await resolveSyncedImage(item, syncedAt, demo)).thumbUrl;
 }
 
 /** 云端预览图 / 缩略图换成本机原图：本机已有就直接用，否则从云端取回存进本机，之后不再依赖云端。 */
@@ -78,17 +79,53 @@ export async function ensureLocalImage(dataUrl: string, storageKey?: string) {
     return (await resolveImageUrl(storageKey)) || setImageBlob(storageKey, await downloadSyncImage(storageKey));
 }
 
+/**
+ * 管理员把一条记录设为体验示例：原图、预览图、缩略图传到不过期的 demo/，图传完再写记录。
+ * 别的设备同步来、本机还没有原图的，先从云端取回存进本机；云端也已过期就报错，不发一条缺图的示例。
+ */
+export async function publishDemoLog(id: string) {
+    const log = await logStore.getItem<SyncLog>(id);
+    if (!log) throw new Error("记录不存在");
+    for (const key of logImageKeys(log)) {
+        const local = await getImageBlob(key);
+        const blob = local || (await downloadSyncImage(key));
+        if (!local) await setImageBlob(key, blob);
+        await uploadImageFiles(key, blob, true);
+    }
+    await putDemoImageLog(log);
+}
+
+/**
+ * 体验示例只有几条，每次打开都取全量、不写进本机记录库：管理员在自己浏览器里打开体验链接时，不会和本机记录搅在一起。
+ * 访客删掉的只在本机藏起来，之后不再显示；管理员要知道哪些是示例，取全部（withHidden）。
+ */
+export async function fetchDemoLogs<T>(withHidden = false) {
+    const [rows, keys] = await Promise.all([fetchDemoImageLogs(), stateStore.keys()]);
+    return rows.filter((row) => withHidden || !keys.includes(`hidden:${row.id}`)).map((row) => ({ ...JSON.parse(row.data), syncedAt: row.updatedAt, demo: true }) as T);
+}
+
+export function hideDemoLogs(ids: string[]) {
+    return Promise.all(ids.map((id) => stateStore.setItem(`hidden:${id}`, true)));
+}
+
+function logImageKeys(log: SyncLog) {
+    return new Set([...(log.images || []), ...(log.references || [])].map((item) => item.storageKey).filter((key): key is string => Boolean(key)));
+}
+
+async function uploadImageFiles(key: string, blob: Blob, demo = false) {
+    // 缩略图、预览图生成失败不该卡住整条记录，别的设备那边只是少一张小图。
+    const thumb = await getImageThumbBlob(key).catch(() => null);
+    if (thumb) await uploadSyncImage("thumb", key, thumb, demo);
+    const preview = await resizeImage(blob, PREVIEW_SIZE).catch(() => null);
+    if (preview) await uploadSyncImage("preview", key, preview, demo);
+    await uploadSyncImage("img", key, blob, demo);
+}
+
 async function uploadLog(log: SyncLog) {
-    const keys = new Set([...(log.images || []), ...(log.references || [])].map((item) => item.storageKey).filter((key): key is string => Boolean(key)));
-    for (const key of keys) {
+    for (const key of logImageKeys(log)) {
         const blob = uploadedKeys.has(key) ? null : await getImageBlob(key);
         if (!blob) continue;
-        // 缩略图、预览图生成失败不该卡住整条记录，别的设备那边只是少一张小图。
-        const thumb = await getImageThumbBlob(key).catch(() => null);
-        if (thumb) await uploadSyncImage("thumb", key, thumb);
-        const preview = await resizeImage(blob, PREVIEW_SIZE).catch(() => null);
-        if (preview) await uploadSyncImage("preview", key, preview);
-        await uploadSyncImage("img", key, blob);
+        await uploadImageFiles(key, blob);
         uploadedKeys.add(key);
     }
     await pushSyncedImageLogs({ logs: [{ id: log.id, data: log }] });
