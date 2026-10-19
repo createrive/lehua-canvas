@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { Image } from "antd";
 import { useNavigate } from "react-router-dom";
 
-import { cn } from "@/lib/utils";
+import { useSession } from "@/hooks/use-session";
 import { HeroOrbit } from "./components/hero-orbit";
 import { PromoFilm } from "./components/promo-film";
 import { ShowcaseMarquee } from "./components/showcase-marquee";
@@ -22,6 +22,8 @@ const capabilities = [
 
 export default function IndexPage() {
     const navigate = useNavigate();
+    // 体验账号点「开始创作」直接进示例画布；没设示例画布时画布库会落回列表。
+    const isDemo = useSession().data?.role === "demo";
     const filmRef = useRef<HTMLElement>(null);
     const [previewIndex, setPreviewIndex] = useState(0);
     const [previewOpen, setPreviewOpen] = useState(false);
@@ -60,7 +62,7 @@ export default function IndexPage() {
                         <div className="mt-7 flex flex-wrap items-center gap-3">
                             <button
                                 type="button"
-                                onClick={() => navigate("/canvas")}
+                                onClick={() => navigate(isDemo ? "/canvas?mode=demo" : "/canvas")}
                                 className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-6 py-3 text-sm font-medium text-white shadow-[0_10px_40px_-12px_rgba(124,92,255,0.9)] transition hover:from-violet-500 hover:to-indigo-500"
                             >
                                 开始创作
@@ -75,11 +77,11 @@ export default function IndexPage() {
                             </button>
                         </div>
 
-                        <div className="mt-9 grid max-w-lg grid-cols-2 gap-x-6 gap-y-4 2xl:flex 2xl:max-w-none 2xl:flex-wrap 2xl:items-center 2xl:gap-x-5">
-                            {capabilities.map((item, index) => {
+                        <div className="mt-9 grid max-w-lg grid-cols-2 gap-x-6 gap-y-4">
+                            {capabilities.map((item) => {
                                 const Icon = item.icon;
                                 return (
-                                    <div key={item.title} className={cn("flex items-center gap-2.5", index ? "2xl:border-l 2xl:border-white/10 2xl:pl-5" : "")}>
+                                    <div key={item.title} className="flex items-center gap-2.5">
                                         <span className="flex size-9 shrink-0 items-center justify-center rounded-full border border-white/12 bg-white/5">
                                             <Icon className="size-4 text-violet-200" />
                                         </span>

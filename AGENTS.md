@@ -237,7 +237,7 @@ D1 表 `image_logs`（首次访问时自动建表，和 `users` 同一个库）�
 
 | 文件 | 作用 |
 | --- | --- |
-| `functions/demo/[token].js` | 体验链接：口令对上就签 `role: "demo"` 的会话，有示例画布时跳 `/canvas?mode=demo`，否则跳首页；中间件对 `/demo/*` 放行 |
+| `functions/demo/[token].js` | 体验链接：口令对上就签 `role: "demo"` 的会话并跳到首页；中间件对 `/demo/*` 放行 |
 | `functions/api/relay/[[path]].js` | 代发：只认体验会话，`/api/relay/<中转站域名><原路径>` 转发到该域名，把请求头里的占位 Key（渠道 id）换成真 Key |
 | `functions/api/admin/demo.js` | 管理员读取 / 保存 / 换链接 / 停用；GET 不回传 Key |
 | `functions/api/auth/session.js` | 体验会话返回 `demo`：Base URL 换成 `/api/relay/...`、Key 换成渠道 id，`sync: false` |
@@ -253,12 +253,12 @@ D1 表 `demo_account`（和 `users` 同库，按需自建）只有一行：`toke
 
 D1 表 `demo_logs`（和 `users` 同库，按需自建）：`id`（就是管理员那条记录的 id，主键）、`data`（记录 JSON，`serializeLog` 之后的，不含图片）、`updated_at`（毫秒，前端当作 `syncedAt` 用）。取消示例直接删行，不打删除标记。
 
-示例画布：管理员在画布左上角菜单里点「设为体验示例画布」（只有开了同步的管理员看得到；已是示例的画布显示「更新 / 取消体验示例画布」），同一时间只有一份，设别的画布就是替换。发布时把画布引用的图逐张压到长边 2560（webp，和示例记录的预览图同一尺寸、同一路径）传到 `SYNC` 桶的 `demo/preview/`，确认框先报张数和总大小；图传完再写 `demo/canvas.json`：`sourceId`（管理员本机画布 id）、`title`、`updatedAt`（前端写的毫秒，当版本号）、`bytes`、`images`（storageKey 列表）、`project`（只有节点、连线、视口、背景、图片信息开关，**不含 chatSessions**）。体验链接见到 `demo/canvas.json` 就跳 `/canvas?mode=demo`，画布库把它导入成「示例：<标题>」再打开；`/admin` 体验账号卡片显示示例画布名称、大小、更新时间，也能取消。
+示例画布：管理员在画布左上角菜单里点「设为体验示例画布」（只有开了同步的管理员看得到；已是示例的画布显示「更新 / 取消体验示例画布」），同一时间只有一份，设别的画布就是替换。发布时把画布引用的图逐张压到长边 2560（webp，和示例记录的预览图同一尺寸、同一路径）传到 `SYNC` 桶的 `demo/preview/`，确认框先报张数和总大小；图传完再写 `demo/canvas.json`：`sourceId`（管理员本机画布 id）、`title`、`updatedAt`（前端写的毫秒，当版本号）、`bytes`、`images`（storageKey 列表）、`project`（只有节点、连线、视口、背景、图片信息开关，**不含 chatSessions**）。体验链接一律落首页（首页视觉是访客看到的第一屏）；体验会话点首页「开始创作」进 `/canvas?mode=demo`，画布库把示例导入成「示例：<标题>」再打开，没有示例画布就留在画布库；直接打开画布库 `/canvas` 也会导入，但不跳走，示例只出现在列表里，访客随时能回到画布库。`/admin` 体验账号卡片显示示例画布名称、大小、更新时间，也能取消。
 
 注意事项（示例画布）：
 
 - **导入时本机已有的图不覆盖**：管理员在自己浏览器里打开体验链接，副本和原画布共用同一批 storageKey，原画布的原图不会被换成压缩版；副本是新 id，改它不动原画布。
-- 本机 localforage 仓库 `demo_canvas` 的 `imported` 记着导入过的 `{ version, projectId }`：同一版本、副本还在就直接打开，不重复导入；管理员更新后版本变了，删掉旧副本、导入新版本（访客在旧副本上的改动丢弃），再清一次没人用的图。访客自己删了副本，下次进来重新导入。
+- 本机 localforage 仓库 `demo_canvas` 的 `imported` 记着导入过的 `{ version, projectId }`：同一版本、副本还在就直接打开，不重复导入；管理员更新后版本变了，删掉旧副本、导入新版本（访客在旧副本上的改动丢弃），再清一次没人用的图。访客自己删了副本，下次进画布库或点「开始创作」会重新导入。
 - 只发布图片，视频、音频不带过去（`[kind]/[key].js` 只收图片），确认框会提示数量。
 - 访客在示例画布上接着生成：节点里的模型值是 `渠道id::模型名`，体验配置沿用管理员的渠道 id，请求照常走 `/api/relay`。管理员删了重建过渠道（id 变了）的话，要先在画布里重选模型、点「更新渠道」，再更新示例画布。
 - 取消只删 `demo/canvas.json`，`demo/preview/` 下的图留着（可能被示例记录共用）。

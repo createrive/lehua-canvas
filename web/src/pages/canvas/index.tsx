@@ -13,6 +13,7 @@ import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { useCanvasUiStore } from "@/stores/canvas/use-canvas-ui-store";
 import { exportCanvasProjects } from "@/lib/canvas/canvas-export";
 import { importDemoCanvas } from "@/lib/canvas/demo-canvas";
+import { useSession } from "@/hooks/use-session";
 
 export default function CanvasPage() {
     const { message } = App.useApp();
@@ -26,6 +27,7 @@ export default function CanvasPage() {
     const importProject = useCanvasStore((state) => state.importProject);
     const selectedIds = useCanvasUiStore((state) => state.selectedProjectIds);
     const setDeleteIds = useCanvasUiStore((state) => state.setDeleteProjectIds);
+    const isDemo = useSession().data?.role === "demo";
 
     const mode = searchParams.get("mode");
     const agentMode = mode === "new" || mode === "recent" || mode === "choose";
@@ -66,17 +68,18 @@ export default function CanvasPage() {
         enterProject(mode === "new" ? createProject(`无限画布 ${projects.length + 1}`) : projects[0]?.id || createProject(`无限画布 ${projects.length + 1}`));
     }, [createProject, hydrated, mode, projects]);
 
-    // 体验链接跳来的：把示例画布导入到访客自己的浏览器再打开，见 lib/canvas/demo-canvas.ts。
+    // 体验会话：从首页「开始创作」带 mode=demo 来的，把示例画布导入到访客自己的浏览器再打开；
+    // 直接进画布库的只导入、不跳走，示例出现在列表里，访客还能回到画布库。见 lib/canvas/demo-canvas.ts。
     useEffect(() => {
-        if (!hydrated || autoOpenRef.current || mode !== "demo") return;
+        if (!hydrated || autoOpenRef.current || (mode !== "demo" && !isDemo)) return;
         autoOpenRef.current = true;
         importDemoCanvas()
-            .then((id) => navigate(id ? `/canvas/${id}` : "/", { replace: true }))
+            .then((id) => mode === "demo" && navigate(id ? `/canvas/${id}` : "/canvas", { replace: true }))
             .catch((error: Error) => {
                 message.error(`示例画布打开失败：${error.message}`);
-                navigate("/canvas", { replace: true });
+                if (mode === "demo") navigate("/canvas", { replace: true });
             });
-    }, [hydrated, message, mode, navigate]);
+    }, [hydrated, isDemo, message, mode, navigate]);
 
     if (hydrated && (mode === "new" || mode === "recent" || mode === "demo")) return <main className="flex h-full items-center justify-center bg-background text-sm text-stone-500">正在打开画布...</main>;
 
