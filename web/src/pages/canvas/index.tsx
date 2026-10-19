@@ -12,6 +12,7 @@ import type { CanvasExportFile } from "@/types/canvas-export";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { useCanvasUiStore } from "@/stores/canvas/use-canvas-ui-store";
 import { exportCanvasProjects } from "@/lib/canvas/canvas-export";
+import { importDemoCanvas } from "@/lib/canvas/demo-canvas";
 
 export default function CanvasPage() {
     const { message } = App.useApp();
@@ -65,7 +66,19 @@ export default function CanvasPage() {
         enterProject(mode === "new" ? createProject(`无限画布 ${projects.length + 1}`) : projects[0]?.id || createProject(`无限画布 ${projects.length + 1}`));
     }, [createProject, hydrated, mode, projects]);
 
-    if (hydrated && (mode === "new" || mode === "recent")) return <main className="flex h-full items-center justify-center bg-background text-sm text-stone-500">正在打开画布...</main>;
+    // 体验链接跳来的：把示例画布导入到访客自己的浏览器再打开，见 lib/canvas/demo-canvas.ts。
+    useEffect(() => {
+        if (!hydrated || autoOpenRef.current || mode !== "demo") return;
+        autoOpenRef.current = true;
+        importDemoCanvas()
+            .then((id) => navigate(id ? `/canvas/${id}` : "/", { replace: true }))
+            .catch((error: Error) => {
+                message.error(`示例画布打开失败：${error.message}`);
+                navigate("/canvas", { replace: true });
+            });
+    }, [hydrated, message, mode, navigate]);
+
+    if (hydrated && (mode === "new" || mode === "recent" || mode === "demo")) return <main className="flex h-full items-center justify-center bg-background text-sm text-stone-500">正在打开画布...</main>;
 
     return (
         <main className="h-full overflow-auto bg-background text-stone-950 dark:text-stone-100">

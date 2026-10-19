@@ -5,7 +5,10 @@ import { Copy } from "lucide-react";
 import { useState } from "react";
 
 import { useCopyText } from "@/hooks/use-copy-text";
+import { demoCanvasQueryKey } from "@/lib/canvas/demo-canvas";
+import { formatBytes } from "@/lib/image-utils";
 import { deleteDemoSettings, fetchDemoSettings, saveDemoSettings, type DemoSettings } from "@/services/api/auth";
+import { deleteDemoCanvas, fetchDemoCanvas } from "@/services/api/image-sync";
 import { DEMO_CONFIG_KEYS, useConfigStore, type DemoConfig } from "@/stores/use-config-store";
 
 const demoQueryKey = ["admin", "demo"];
@@ -19,6 +22,8 @@ export function DemoAccountCard() {
     const [keys, setKeys] = useState<Record<string, string>>({});
     const demoQuery = useQuery({ queryKey: demoQueryKey, queryFn: fetchDemoSettings });
     const demo = demoQuery.data;
+    const canvasQuery = useQuery({ queryKey: demoCanvasQueryKey, queryFn: fetchDemoCanvas });
+    const canvas = canvasQuery.data;
     const link = demo ? `${window.location.origin}/demo/${demo.token}` : "";
 
     const mutation = useMutation({
@@ -107,6 +112,20 @@ export function DemoAccountCard() {
                         ]}
                     />
                     <p className="mt-3 text-xs text-stone-500 dark:text-stone-400">更新于 {dayjs(demo.updatedAt).format("YYYY-MM-DD HH:mm")}。本机的渠道或模型改了之后，点「更新渠道」同步过去。</p>
+                    {canvasQuery.isSuccess ? (
+                        <p className="mt-1 text-xs leading-6 text-stone-500 dark:text-stone-400">
+                            {canvas ? (
+                                <>
+                                    示例画布「{canvas.title}」：{canvas.images.length} 张图约 {formatBytes(canvas.bytes)}，更新于 {dayjs(canvas.updatedAt).format("YYYY-MM-DD HH:mm")}，访客打开体验链接直接进入这份画布。到画布左上角菜单里更新，或
+                                    <Button type="link" size="small" className="!px-1" onClick={() => mutation.mutate({ run: deleteDemoCanvas, done: "已取消体验示例画布" })}>
+                                        取消示例画布
+                                    </Button>
+                                </>
+                            ) : (
+                                "还没有示例画布：在画布左上角菜单里点「设为体验示例画布」，访客打开体验链接就直接进入它。"
+                            )}
+                        </p>
+                    ) : null}
                 </>
             ) : demoQuery.isSuccess ? (
                 <p className="text-sm text-stone-500 dark:text-stone-400">还没有开通。</p>

@@ -43,6 +43,7 @@ import { CanvasLocalAgentPanel } from "@/components/canvas/canvas-local-agent-pa
 import { useCanvasAgentStore } from "@/stores/canvas/use-canvas-agent-store";
 import { flushCanvasStore, useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { useUnloadGuard } from "@/hooks/use-unload-guard";
+import { useDemoCanvasMenu } from "@/pages/canvas/use-demo-canvas-menu";
 import { applyCanvasAgentOps, type CanvasAgentOp, type CanvasAgentSnapshot } from "@/lib/canvas/canvas-agent-ops";
 import { buildCanvasResourceReferences, buildNodeMentionReferences } from "@/lib/canvas/canvas-resource-references";
 import type { CanvasAgentMode } from "@/components/canvas/canvas-agent-chat-ui";
@@ -3227,6 +3228,7 @@ function CanvasTopBar({
     const theme = canvasThemes[colorTheme];
     const titleRef = useRef<HTMLDivElement>(null);
     const [shortcutsOpen, setShortcutsOpen] = useState(false);
+    const demoCanvasItems = useDemoCanvasMenu();
 
     useEffect(() => {
         if (!isTitleEditing) return;
@@ -3253,6 +3255,7 @@ function CanvasTopBar({
                                 { key: "delete", danger: true, icon: <Trash2 className="size-4" />, label: "删除当前画布", onClick: onDeleteProject },
                                 { type: "divider" },
                                 { key: "import", icon: <Upload className="size-4" />, label: "导入素材", onClick: onImportImage },
+                                ...demoCanvasItems,
                                 { type: "divider" },
                                 { key: "undo", disabled: !canUndo, icon: <Undo2 className="size-4" />, label: <MenuLabel text="撤销" shortcut="⌘ Z" />, onClick: onUndo },
                                 { key: "redo", disabled: !canRedo, icon: <Redo2 className="size-4" />, label: <MenuLabel text="重做" shortcut="⌘ ⇧ Z / ⌘ Y" />, onClick: onRedo },

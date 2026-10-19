@@ -1,3 +1,5 @@
+import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
+
 export type SyncedImageLogRow = { id: string; data: string; deleted: number; updatedAt: number };
 export type SyncImageKind = "img" | "preview" | "thumb";
 
@@ -31,8 +33,8 @@ export async function uploadSyncImage(kind: SyncImageKind, storageKey: string, b
     await syncFetch(`${syncImageUrl(kind, storageKey)}${demo ? "?demo=1" : ""}`, { method: "PUT", headers: { "content-type": blob.type.startsWith("image/") ? blob.type : "image/png" }, body: blob });
 }
 
-export async function downloadSyncImage(storageKey: string) {
-    return (await syncFetch(syncImageUrl("img", storageKey))).blob();
+export async function downloadSyncImage(storageKey: string, kind: SyncImageKind = "img") {
+    return (await syncFetch(syncImageUrl(kind, storageKey))).blob();
 }
 
 export async function fetchDemoImageLogs() {
@@ -46,4 +48,26 @@ export async function putDemoImageLog(log: { id: string }) {
 
 export async function deleteDemoImageLog(id: string) {
     await syncFetch(`/api/sync/demo-logs?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/** 体验示例画布：updatedAt 是版本号，访客按它判断要不要重新导入；images 是要从 demo/preview/ 取回的图。 */
+export type DemoCanvas = {
+    sourceId: string;
+    title: string;
+    updatedAt: number;
+    bytes: number;
+    images: string[];
+    project: Pick<CanvasProject, "nodes" | "connections" | "viewport" | "backgroundMode" | "showImageInfo">;
+};
+
+export async function fetchDemoCanvas() {
+    return (await (await syncFetch("/api/sync/demo-canvas", { cache: "no-store" })).json()) as DemoCanvas | null;
+}
+
+export async function putDemoCanvas(canvas: DemoCanvas) {
+    await syncFetch("/api/sync/demo-canvas", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(canvas) });
+}
+
+export async function deleteDemoCanvas() {
+    await syncFetch("/api/sync/demo-canvas", { method: "DELETE" });
 }
