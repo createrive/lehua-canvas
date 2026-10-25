@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { ConfigProvider } from "antd";
 
 import { type CanvasTheme } from "@/lib/canvas-theme";
-import { IMAGE_RESOLUTIONS, IMAGE_SERIES, isEahengImageModel, isEahengQualityModel, isGeminiImageModel, isGeminiQualityTierModel, isGptImageAggregateModel, selectedImageResolution, selectedImageSeries, supportsGeminiImageSize } from "@/services/api/image";
+import { IMAGE_RESOLUTIONS, IMAGE_SERIES, isEahengImageModel, isEahengQualityModel, isGeminiImageModel, isGeminiQualityTierModel, isGptImageAggregateModel, isMj2Model, selectedImageResolution, selectedImageSeries, supportsGeminiImageSize } from "@/services/api/image";
 import { modelOptionName, type AiConfig } from "@/stores/use-config-store";
 
 const aspectOptions = [
@@ -143,6 +143,8 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
     const isTierlessGptImage25 = !isEaheng && /gpt-image-2\.5/i.test(activeModel) && !isTieredModel;
     const isGptImage = /gpt-image-2/i.test(activeModel) && !isTierlessGptImage25;
     const isMidjourney = /midjourney/i.test(activeModel);
+    // mj2 沿用 MJ 的比例和「生成次数」，但没有速度档和参考方式。
+    const isMj2 = isMj2Model(activeModel);
     const isGeminiQualityTier = isGeminiQualityTierModel(activeModel);
     const isGemini = isGeminiImageModel(config, imageModel || "");
     const visibleAspectOptions = aspectOptionsForModel(isMidjourney);
@@ -156,14 +158,14 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
     const activeBackground = normalizeBackgroundValue(config.imageBackground);
     // The quality knob belongs to the tiered gpt-image-2 / gpt-image-2.5 SKUs (the tier-less ones
     // have no such parameter) and to Midjourney, which uses a different pair of values entirely.
-    const showQuality = isMidjourney || (isEaheng ? isEahengQualityModel(activeModel) : isGptImage && isTieredModel);
+    const showQuality = (isMidjourney && !isMj2) || (isEaheng ? isEahengQualityModel(activeModel) : isGptImage && isTieredModel);
     const showResolution = isEaheng || isGeminiQualityTier || isAggregate || (isGemini && supportsGeminiImageSize(activeModel));
     const activeSeries = selectedImageSeries(config);
     const activeResolution = selectedImageResolution(config);
     const activeQualityOptions = isMidjourney ? midjourneySpeedOptions : qualityOptions;
     const qualityLabel = isMidjourney ? "速度" : "画质";
     const activeReference = normalizeReferenceValue(config.imageReference);
-    const showReference = isMidjourney && hasReferences;
+    const showReference = isMidjourney && !isMj2 && hasReferences;
     // Midjourney can't render fewer than 4 images per submission, so its counter measures submissions
     // rather than images — "1 次" is one submission and the four images it returns.
     const countLabel = isMidjourney ? "生成次数" : "生成张数";

@@ -418,8 +418,8 @@ function midjourneyMaxReferenceImages(reference: MidjourneyReference) {
 }
 
 type MidjourneyRequest = {
-    /** Picks the endpoint. Only "editor" is an edit; every other role stays on /generations. */
-    role: MidjourneyReference;
+    /** Picks the endpoint. On 1k/2k only "editor" is an edit; mj2 follows the payload like everyone else. */
+    kind: ImageTaskKind;
     /** The wire field, omitted for text-to-image where the role has nothing to describe. */
     reference?: MidjourneyReference;
     size?: string;
@@ -439,8 +439,10 @@ type MidjourneyRequest = {
 function buildMidjourneyRequest(config: AiConfig, prompt: string, hasImages: boolean, mask?: string): MidjourneyRequest {
     const role = midjourneyReference(config, Boolean(mask));
     const size = role === "editor" || promptSetsAspectRatio(prompt) ? undefined : midjourneyRequestSize(config.size);
+    // mj2 只发 size，带参考图就走 /edits。它的蒙版在 createEditTask 里已经拦掉，这里不会是 editor。
+    if (isMj2Model(config.model)) return { kind: hasImages ? "edits" : "generations", ...(size ? { size } : {}) };
     return {
-        role,
+        kind: role === "editor" ? "edits" : "generations",
         ...(hasImages ? { reference: role } : {}),
         ...(size ? { size } : {}),
         ...(promptSetsSpeed(prompt) ? {} : { speed: midjourneySpeed(config) }),
@@ -459,6 +461,17 @@ export const MIDJOURNEY_IMAGES_PER_REQUEST = 4;
 export function isMidjourneyModel(model: string) {
     return (model || "").toLowerCase().includes("midjourney");
 }
+
+/**
+ * mj2（`mj2-midjourney`）：沧源新上的 Midjourney。名字里也有 midjourney，所以先被当成 MJ 认出来，再在这里分开。
+ * 比例白名单、一次固定 4 张、从 data[].url 取图、提示词里的 --ar 优先，这些和 1k/2k 一样；不同的是它只认
+ * size / images / response_format / async：没有 speed、没有 reference、不支持蒙版，参考图最多 5 张，端点按统一
+ * 契约跟着载荷走（带 images[] 就是 /edits）。提示词不删参数，只在没写版本时补 --v 8.2（见 midjourneyPrompt）。
+ */
+export function isMj2Model(model: string) {
+    return (model || "").toLowerCase().includes("mj2");
+}
+const MJ2_MAX_REFERENCES = 5;
 
 /**
  * 怪兽AI（api.eaheng.com）。它的 gpt-image-2.5 系列和沧源的模型名一模一样，规则却不同：
@@ -631,6 +644,17 @@ function stripUnsupportedMidjourneyFlags(prompt: string, config: AiConfig) {
         .replace(/[ \t]{2,}/g, " ")
         .replace(/[ \t]+\n/g, "\n")
         .trim();
+}
+
+// mj2 不写版本时上游默认的不是 8.2，所以提示词里没有 --v / --version / --niji 就在末尾补上。
+const MJ2_DEFAULT_VERSION = "8.2";
+
+/** 发给 MJ 的最终提示词：mj2 补版本、改 raw 写法，其余原样；1k/2k 删掉它不支持的参数。 */
+function midjourneyPrompt(prompt: string, config: AiConfig) {
+    if (!isMj2Model(config.model)) return stripUnsupportedMidjourneyFlags(prompt, config);
+    const versioned = /(^|\s)--(v|version|niji)(\s|=|$)/i.test(prompt) ? prompt : `${prompt.trimEnd()} --v ${MJ2_DEFAULT_VERSION}`;
+    // V8 的 raw 是 --raw；V7 的写法 --style raw 和 --v 8.x 一起发会报「无效参数」（实测），--v 7 时保留原样。
+    return /(^|\s)--(v|version)[\s=]+8/i.test(versioned) ? versioned.replace(/(^|\s)--style\s+raw(?=\s|$)/gi, "$1--raw") : versioned;
 }
 
 // Both the tiered Firefly SKUs and Midjourney render exactly one submission per call: `n` may not be
@@ -1534,9 +1558,9 @@ function imageGenerationModelFields(requestConfig: AiConfig, requestSize: string
  * Where no upload endpoint is configured they fall back to data URIs, which the relay still tolerates.
  */
 async function postImageTask(requestConfig: AiConfig, selectedModel: string, prompt: string, imageUrls: string[], n: number, options?: RequestOptions, midjourney?: MidjourneyRequest, mask?: string): Promise<ImageTaskCreation> {
-    // The endpoint follows the payload — except for Midjourney, where it follows the reference role:
-    // only "editor" is an edit, every other role stays on /generations even when it carries images[].
-    const kind: ImageTaskKind = midjourney ? (midjourney.role === "editor" ? "edits" : "generations") : imageUrls.length ? "edits" : "generations";
+    // The endpoint follows the payload — except for Midjourney 1k/2k, where it follows the reference
+    // role: only "editor" is an edit, every other role stays on /generations even when it carries images[].
+    const kind: ImageTaskKind = midjourney ? midjourney.kind : imageUrls.length ? "edits" : "generations";
     const quality = resolveImageQualityForRequest(requestConfig, normalizeQuality(requestConfig.quality));
     const useAsyncTask = shouldUseAsyncImageTask(requestConfig);
     const requestSize = useAsyncTask ? asyncRequestSize(requestConfig, quality, Boolean(mask)) : resolveRequestSize(quality, requestConfig.size);
@@ -1551,7 +1575,7 @@ async function postImageTask(requestConfig: AiConfig, selectedModel: string, pro
         aiApiUrl(requestConfig, `/images/${kind}`),
         {
             model: requestConfig.model,
-            prompt: midjourney ? stripUnsupportedMidjourneyFlags(fullPrompt, requestConfig) : fullPrompt,
+            prompt: midjourney ? midjourneyPrompt(fullPrompt, requestConfig) : fullPrompt,
             n: imageRequestCount(requestConfig, n),
             ...(imageUrls.length ? { images: imageUrls } : {}),
             ...(mask ? { mask } : {}),
@@ -1621,7 +1645,10 @@ export async function createEditTask(config: AiConfig, prompt: string, reference
             throw new Error(readCreateError(error));
         }
     }
-    if (isMidjourneyImageModel(requestConfig)) {
+    if (isMj2Model(requestConfig.model)) {
+        if (mask) throw new Error(`${requestConfig.model} 不支持蒙版编辑，请换用其他模型`);
+        if (references.length > MJ2_MAX_REFERENCES) throw new Error(`${requestConfig.model} 最多支持 ${MJ2_MAX_REFERENCES} 张参考图，请减少参考图数量`);
+    } else if (isMidjourneyImageModel(requestConfig)) {
         const role = midjourneyReference(requestConfig, Boolean(mask));
         const maxReferences = midjourneyMaxReferenceImages(role);
         if (maxReferences && references.length > maxReferences) {
