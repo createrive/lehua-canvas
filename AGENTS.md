@@ -117,7 +117,7 @@ CLOUDFLARE_ACCOUNT_ID=<账号 ID> npx wrangler pages deploy web/dist --project-n
 - **凭据现在走用户环境变量 `CLOUDFLARE_API_TOKEN`**（自定义 token，权限：Account 的 Cloudflare Pages:Edit、Workers R2 Storage:Edit、D1:Edit、Account Settings:Read，以及 User Details:Read）。wrangler 自己那套 OAuth 登录**已经失效**（refresh token 挂了，日志里是 `Token refresh failed`），别再照着 `~/.wrangler/config/default.toml` 里的 scopes 判断能做什么——环境变量里的 token 优先级更高，会直接覆盖 OAuth。
 - `--commit-dirty=true` 表示部署与 git 状态无关，工作区脏也能发；本仓库是 fork，本地 main 与 `origin/main` 长期分叉，**推不推 GitHub 都不影响线上**。
 - 代码备份在私有仓库 `createrive/lehua-canvas`（remote 名 `private`）；`origin` 是上游 `basketikun/infinite-canvas`，本地改动不往那里推。提交后用 `git push private main --tags` 备份。
-- 验证是否发布成功：门禁开启后未登录 curl 拿到的是登录页，**比对产物 hash 那招已经失效**。改用 `curl -s https://canvas.lehua.chat/ | grep -o "<title>[^<]*</title>"`，出现 `登录 · 无限画布` 说明新版本和门禁都上去了；要确认具体是哪次部署，查 Pages API 的 `latest_deployment.id`。
+- 验证是否发布成功：门禁开启后未登录 curl 拿到的是登录页，**比对产物 hash 那招已经失效**。改用 `curl -s https://canvas.lehua.chat/ | grep -o "<title>[^<]*</title>"`，出现 `登录 · 乐画` 说明新版本和门禁都上去了；要确认具体是哪次部署，查 Pages API 的 `latest_deployment.id`。
 
 ## 登录门禁
 
@@ -277,6 +277,7 @@ D1 表 `demo_logs`（和 `users` 同库，按需自建）：`id`（就是管理�
 
 ## 项目注意事项
 
+- 站点品牌名是「乐画」（英文 Lehua），口号「把想法画出来」。界面、分享卡片（`web/index.html` 和 `functions-shared/login-page.js` 两处要一起改）、分享图（`scripts/build-og-image.py` 生成 `web/public/og.png`）、首页宣传片（`pages/home/promo/`）里不要再出现「无限画布」/ Infinite Canvas 当名字用；「画布」只当功能名。`infinite-canvas` 作为 localforage 库名、存储键、导出文件的 `app` 标识保留不改，改了会读不到本机已有数据。
 - 当前画布项目和“我的素材”主要保存在浏览器本地，不要在文档中误写成已支持云同步。
 - 当前 AI API Key 存在浏览器本地，并由前端直接请求 OpenAI 兼容接口；涉及安全说明时要写清楚。唯一例外是体验账号：它的 Key 存在服务端 D1，请求经 `/api/relay` 代发。
 - 登录门禁只决定谁能进站，不保存任何用户设置；跟着账号走的只有生图工作台的生成记录，文档里不要写成"账号系统"或暗示配置、画布、素材会跟着账号走。体验账号的渠道配置是管理员统一设置的，不是用户设置。
