@@ -1,4 +1,4 @@
-import { ArrowRight, ChevronDown, Images, Share2, Sparkles, Wand2, Zap } from "lucide-react";
+import { ArrowRight, Brush, ChevronDown, Images, Sparkles, Wand2, Workflow } from "lucide-react";
 import { useRef, useState } from "react";
 import { Image } from "antd";
 import { useNavigate } from "react-router-dom";
@@ -14,10 +14,10 @@ import showcase from "./showcase-manifest.json";
 const { hero: heroPrompts, wall: promptShowcase } = showcase;
 
 const capabilities = [
-    { icon: Zap, title: "无限画布", description: "自由连接创意" },
-    { icon: Wand2, title: "AI 生图", description: "激发无限灵感" },
-    { icon: Images, title: "素材库", description: "管理你的资源" },
-    { icon: Share2, title: "协同创作", description: "与团队一起创造" },
+    { icon: Workflow, title: "画布创作", description: "节点连线迭代" },
+    { icon: Wand2, title: "AI 生图", description: "多款模型可选" },
+    { icon: Brush, title: "局部改图", description: "圈哪里改哪里" },
+    { icon: Images, title: "素材库", description: "好图随时复用" },
 ];
 
 export default function IndexPage() {
@@ -29,8 +29,8 @@ export default function IndexPage() {
     const [previewOpen, setPreviewOpen] = useState(false);
 
     return (
-        <main className="relative h-full overflow-y-auto bg-background text-stone-950 dark:text-stone-100">
-            <section className="home-hero relative flex min-h-[calc(100dvh-3rem)] flex-col overflow-hidden">
+        <main id="home-scroll" className="relative h-full overflow-y-auto bg-background text-stone-950 dark:text-stone-100">
+            <section className="home-hero relative flex min-h-dvh flex-col pt-12 overflow-hidden">
                 <div
                     className="pointer-events-none absolute inset-0"
                     style={{ background: "radial-gradient(120% 80% at 70% 30%, rgba(76,58,214,0.28), transparent 60%), radial-gradient(90% 70% at 20% 90%, rgba(217,70,168,0.14), transparent 65%)" }}
@@ -41,23 +41,24 @@ export default function IndexPage() {
                     <div>
                         <span className="inline-flex items-center gap-2 rounded-full border border-violet-400/40 bg-violet-500/10 px-3.5 py-1.5 text-xs text-violet-200">
                             <Sparkles className="size-3.5" />
-                            AI 创作，无限可能
+                            海报 · PPT 插图 · 汇报配图
                         </span>
 
-                        <h1 className="mt-5 text-5xl font-semibold tracking-tight sm:text-6xl xl:text-7xl">
-                            <span className="relative inline-block">
-                                <span className="home-hero-aurora">无限画布</span>
+                        {/* 容器宽度跟着口号走，标题两端对齐撑满同样的宽度；口号用负右边距抵掉末字后面的字距，右边才对得齐。 */}
+                        <div className="mt-5 flex w-fit flex-col">
+                            <h1 className="relative text-5xl font-semibold [text-align-last:justify] sm:text-6xl xl:text-7xl">
+                                <span className="home-hero-aurora block">乐画</span>
                                 <Sparkles className="home-hero-sparkle absolute -right-8 -top-1 size-6 text-violet-200" />
-                            </span>
-                        </h1>
+                            </h1>
 
-                        <p className="mt-4 text-2xl font-medium tracking-[0.12em] xl:text-3xl">
-                            让
-                            <span className="bg-gradient-to-r from-violet-400 to-fuchsia-400 bg-clip-text text-transparent"> 想象力 </span>
-                            突破边界
-                        </p>
+                            <p className="mt-4 -mr-[0.12em] text-2xl font-medium tracking-[0.12em] xl:text-3xl">
+                                把
+                                <span className="bg-gradient-to-r from-violet-400 to-fuchsia-400 bg-clip-text text-transparent"> 想法 </span>
+                                画出来
+                            </p>
+                        </div>
 
-                        <p className="mt-5 max-w-lg text-sm leading-7 text-[var(--hero-muted)] xl:text-base xl:leading-8">在无限画布中生成、连接和重组图片、文字与图形，让创作从单次生成变成连续推演。</p>
+                        <p className="mt-5 max-w-lg text-sm leading-7 text-[var(--hero-muted)] xl:text-base xl:leading-8">写一句描述就出图，再把结果摆上画布：对比方案、局部修改、接着迭代，直到满意为止。</p>
 
                         <div className="mt-7 flex flex-wrap items-center gap-3">
                             <button
@@ -95,18 +96,20 @@ export default function IndexPage() {
                         </div>
                     </div>
 
-                    <div className="mx-auto w-full max-w-[340px] lg:max-w-none">
+                    {/* 桌面端按窗口高度限住轨道大小，矮屏上「探索更多可能」也留在首屏里。 */}
+                    <div className="mx-auto w-full max-w-[340px] lg:max-w-[calc(100dvh-13rem)]">
                         <HeroOrbit prompts={heroPrompts} onOpenLibrary={() => navigate("/prompts")} />
                     </div>
                 </div>
 
+                {/* antd 的 reset 不分层，原生 button 上的 margin、字号、颜色类会被它压掉，所以用 self-center 居中，字号和颜色加 !。 */}
                 <button
                     type="button"
                     onClick={() => filmRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
-                    className="relative mx-auto flex shrink-0 items-center gap-2 pb-6 text-xs text-[var(--hero-muted)] transition hover:text-[var(--hero-text)]"
+                    className="relative flex shrink-0 flex-col items-center gap-1 self-center pb-16 pl-[0.2em] !text-[17px] tracking-[0.2em] !text-[var(--hero-text)] opacity-75 transition hover:opacity-100"
                 >
-                    <ChevronDown className="size-4" />
                     探索更多可能
+                    <ChevronDown className="size-5 motion-safe:animate-bounce" />
                 </button>
             </section>
 

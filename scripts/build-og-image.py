@@ -120,20 +120,23 @@ def main() -> None:
     body_font = load_font(22)
 
     x = 72
-    badge = "AI 创作，无限可能"
+    badge = "海报 · PPT 插图 · 汇报配图"
     bw = draw.textlength(badge, font=badge_font)
     draw.rounded_rectangle((x, 150, x + bw + 36, 194), 22, fill=(38, 28, 74), outline=(*VIOLET_SOFT, 120))
     draw.text((x + 18, 163), badge, font=badge_font, fill=VIOLET_SOFT)
 
-    draw.text((x, 216), "无限画布", font=title_font, fill=TEXT)
-    draw.text((x, 330), "让 ", font=tagline_font, fill=TEXT)
-    lead = draw.textlength("让 ", font=tagline_font)
-    draw.text((x + lead, 330), "想象力", font=tagline_font, fill=VIOLET_SOFT)
-    draw.text((x + lead + draw.textlength("想象力", font=tagline_font), 330), " 突破边界", font=tagline_font, fill=TEXT)
+    # Title is justified to the tagline's width, same as the live hero.
+    draw.text((x, 330), "把 ", font=tagline_font, fill=TEXT)
+    lead = draw.textlength("把 ", font=tagline_font)
+    draw.text((x + lead, 330), "想法", font=tagline_font, fill=VIOLET_SOFT)
+    draw.text((x + lead + draw.textlength("想法", font=tagline_font), 330), " 画出来", font=tagline_font, fill=TEXT)
+    tagline_width = draw.textlength("把 想法 画出来", font=tagline_font)
+    draw.text((x, 216), "乐", font=title_font, fill=TEXT)
+    draw.text((x + tagline_width - draw.textlength("画", font=title_font), 216), "画", font=title_font, fill=TEXT)
 
-    draw.text((x, 406), "在无限画布中生成、连接和重组图片、文字与图形，", font=body_font, fill=MUTED)
-    draw.text((x, 442), "让创作从单次生成变成连续推演。", font=body_font, fill=MUTED)
-    draw.text((x, 508), "开源 AI 图片创作工作台 · canvas.lehua.chat", font=body_font, fill=(120, 115, 145))
+    draw.text((x, 406), "写一句描述就出图，再把结果摆上画布：", font=body_font, fill=MUTED)
+    draw.text((x, 442), "对比方案、局部修改、接着迭代。", font=body_font, fill=MUTED)
+    draw.text((x, 508), "AI 生图工作台 · canvas.lehua.chat", font=body_font, fill=(120, 115, 145))
 
     canvas.save(OUT, "PNG", optimize=True)
     print(f"wrote {OUT.relative_to(ROOT)}  {OUT.stat().st_size / 1024:.0f} KB  {canvas.size}")

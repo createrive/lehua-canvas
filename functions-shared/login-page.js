@@ -7,23 +7,23 @@ export function loginPage() {
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>登录 · 无限画布</title>
+<title>登录 · 乐画</title>
 <link rel="icon" href="/logo.svg" />
 <meta name="robots" content="noindex" />
 <!-- 门禁会用这一页替掉 index.html，社交平台抓到的也是它，所以分享卡片的元信息必须写在这里。 -->
 <meta property="og:type" content="website" />
-<meta property="og:site_name" content="无限画布" />
+<meta property="og:site_name" content="乐画" />
 <meta property="og:url" content="https://canvas.lehua.chat/" />
-<meta property="og:title" content="无限画布 · 让想象力突破边界" />
-<meta property="og:description" content="开源 AI 图片创作工作台：在无限画布中生成、连接和重组图片、文字与图形，让创作从单次生成变成连续推演。" />
-<meta property="og:image" content="https://canvas.lehua.chat/og.png" />
+<meta property="og:title" content="乐画 · 把想法画出来" />
+<meta property="og:description" content="AI 生图工作台：活动海报、PPT 插图、汇报配图，写一句描述就出图，再在画布上对比、局部修改、接着迭代。" />
+<meta property="og:image" content="https://canvas.lehua.chat/og.png?v=2" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta property="og:locale" content="zh_CN" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="无限画布 · 让想象力突破边界" />
-<meta name="twitter:description" content="开源 AI 图片创作工作台：在无限画布中生成、连接和重组图片、文字与图形，让创作从单次生成变成连续推演。" />
-<meta name="twitter:image" content="https://canvas.lehua.chat/og.png" />
+<meta name="twitter:title" content="乐画 · 把想法画出来" />
+<meta name="twitter:description" content="AI 生图工作台：活动海报、PPT 插图、汇报配图，写一句描述就出图，再在画布上对比、局部修改、接着迭代。" />
+<meta name="twitter:image" content="https://canvas.lehua.chat/og.png?v=2" />
 <style>
 :root { color-scheme: light dark; }
 * { box-sizing: border-box; }
@@ -65,7 +65,7 @@ button:disabled { opacity: .6; cursor: default; }
 </head>
 <body>
 <main class="card">
-    <div class="brand"><span class="mark"></span>无限画布</div>
+    <div class="brand"><span class="mark"></span>乐画</div>
     <h1>登录</h1>
     <p class="hint">这是一个受邀访问的站点，请使用管理员分配的账号登录。API Key 等配置仍保存在你自己的浏览器里。</p>
     <form id="form" autocomplete="off">

@@ -95,7 +95,7 @@ export function createScene(ctx, images) {
             ctx.restore();
         }
 
-        // 无限画布网格 + 碰触后扩散开的光波
+        // 画布网格 + 碰触后扩散开的光波
         kit.world(cm, () => {
             const x0 = cm.x - W / 2 / cm.z;
             const x1 = cm.x + W / 2 / cm.z;

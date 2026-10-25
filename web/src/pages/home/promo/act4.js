@@ -204,7 +204,7 @@ export function create(kit) {
         if (a <= 0) return;
         const y = 118 + 16 * (1 - a);
         const parts = [
-            ["无限画布", 600, "#fff"],
+            ["乐画", 600, "#fff"],
             ["  ·  ", 400, C.muted],
             ["createrive", 500, C.violetSoft],
             ["  ×  ", 400, C.muted],

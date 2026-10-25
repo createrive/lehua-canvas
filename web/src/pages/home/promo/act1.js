@@ -147,9 +147,9 @@ export function create(kit) {
             }
         };
         kit.panel(TERM, { sw, sh, border: `rgba(217,119,87,${0.18 + 0.2 * pulse(b, 2.9, 3.4)})` }, (ww) => {
-            kit.text("zsh — infinite-canvas", ww / 2, 18, 14, 500, C.muted, { mono: true, align: "center", alpha: 0.7 });
+            kit.text("zsh — lehua-canvas", ww / 2, 18, 14, 500, C.muted, { mono: true, align: "center", alpha: 0.7 });
             const typed = "claude".slice(0, b < 1 ? 0 : Math.min(6, Math.floor((b - 1) / 0.16) + 1));
-            const end = mono([["~/infinite-canvas ", C.violetSoft], ["$ ", C.muted], [typed, "#fff"]], 32, 78, 24);
+            const end = mono([["~/lehua-canvas ", C.violetSoft], ["$ ", C.muted], [typed, "#fff"]], 32, 78, 24);
             if (b < 2) caret(end, 78);
             if (b >= 2.05) {
                 ctx.strokeStyle = `rgba(217,119,87,${0.75 * seg(b, 2.05, 2.3)})`;
@@ -161,7 +161,7 @@ export function create(kit) {
             }
             if (b >= 2.15) kit.text("Claude Code", 250, 162, 32, 700, "#fff", { mono: true });
             if (b >= 2.25) kit.text("Opus 5.5", 250, 206, 21, 500, C.muted, { mono: true });
-            if (b >= 2.35) kit.text("~/infinite-canvas", 250, 240, 21, 500, C.muted, { mono: true });
+            if (b >= 2.35) kit.text("~/lehua-canvas", 250, 240, 21, 500, C.muted, { mono: true });
             if (b >= 2.4) {
                 const e = mono([["> ", C.orange]], 36, 352, 24);
                 caret(e - 6, 352);

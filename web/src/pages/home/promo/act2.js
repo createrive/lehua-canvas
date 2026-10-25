@@ -71,7 +71,7 @@ const LINES = [
     [16, [["> ", C.orange], ["一起做个画布网站吧", "#fff"]]],
     [19.6, [["● ", C.orange], ["好的，照着草图搭首页", "#fff"]]],
     [20.0, [["  <", C.muted], ["Nav", C.violetSoft], [" />", C.muted]]],
-    [20.5, [["  <", C.muted], ["Hero ", C.violetSoft], ["title", C.orange], ["=", C.muted], ['"无限画布"', "#9fe0a0"], [" />", C.muted]]],
+    [20.5, [["  <", C.muted], ["Hero ", C.violetSoft], ["title", C.orange], ["=", C.muted], ['"乐画"', "#9fe0a0"], [" />", C.muted]]],
     [21.0, [["  <", C.muted], ["Button", C.violetSoft], [">开始创作</", "#fff"], ["Button", C.violetSoft], [">", C.muted]]],
     [21.5, [["  <", C.muted], ["Canvas ", C.violetSoft], ["nodes", C.orange], ["={works} />", C.muted]]],
     [23.0, [["  <", C.muted], ["Features", C.violetSoft], [" />", C.muted]]],
@@ -275,28 +275,28 @@ export function create(kit) {
             ctx.fillStyle = g;
             kit.rr(24, 47, 20, 20, 6);
             ctx.fill();
-            kit.text("无限画布", 52, 57, 15, 600, "#fff");
+            kit.text("乐画", 52, 57, 15, 600, "#fff");
             ["画布", "生图", "素材", "提示词"].forEach((s, i) => kit.text(s, 520 + i * 58, 57, 13, 500, C.muted));
         });
         // 标题区
         appear(kOf(b, COMP.hero), [36, 96, 330, 176], () => {
             ctx.fillStyle = "rgba(124,92,255,0.16)";
-            kit.rr(40, 98, 150, 24, 12);
+            kit.rr(40, 98, 180, 24, 12);
             ctx.fill();
-            kit.text("✦ AI 创作，无限可能", 52, 110.5, 12, 500, "#ddd6fe");
+            kit.text("✦ 海报 · PPT 插图 · 汇报配图", 52, 110.5, 12, 500, "#ddd6fe");
             const title = (dx, color, a) => {
                 ctx.globalAlpha *= a;
                 ctx.font = `700 58px ${FONT}`;
                 ctx.textBaseline = "middle";
                 if (color) ctx.fillStyle = color;
                 else {
-                    const g = ctx.createLinearGradient(40, 0, 280, 0);
+                    const g = ctx.createLinearGradient(40, 0, 160, 0);
                     g.addColorStop(0, "#fff");
                     g.addColorStop(0.55, "#fff");
                     g.addColorStop(1, C.violetSoft);
                     ctx.fillStyle = g;
                 }
-                ctx.fillText("无限画布", 38 + dx, 170);
+                ctx.fillText("乐画", 38 + dx, 170);
                 ctx.globalAlpha /= a;
             };
             if (glitch) {
@@ -304,17 +304,17 @@ export function create(kit) {
                 title(6 + gr() * 6, "rgba(60,220,255,1)", 0.7);
                 title((gr() - 0.5) * 8, null, 0.9);
             } else title(0, null, 1);
-            kit.text("让 ", 40, 226, 22, 500, "#fff");
+            kit.text("把 ", 40, 226, 22, 500, "#fff");
             ctx.font = `500 22px ${FONT}`;
-            let x = 40 + ctx.measureText("让 ").width;
-            const g2 = ctx.createLinearGradient(x, 0, x + 70, 0);
+            let x = 40 + ctx.measureText("把 ").width;
+            const g2 = ctx.createLinearGradient(x, 0, x + 46, 0);
             g2.addColorStop(0, C.violetSoft);
             g2.addColorStop(1, "#f0abfc");
             ctx.fillStyle = g2;
-            ctx.fillText("想象力", x, 226);
-            x += ctx.measureText("想象力").width;
-            kit.text(" 突破边界", x, 226, 22, 500, "#fff");
-            kit.text("在无限画布中生成、连接和重组图片、文字与图形", 40, 262, 12, 400, C.muted);
+            ctx.fillText("想法", x, 226);
+            x += ctx.measureText("想法").width;
+            kit.text(" 画出来", x, 226, 22, 500, "#fff");
+            kit.text("写一句描述就出图，再在画布上对比、局部修改、接着迭代", 40, 262, 12, 400, C.muted);
         });
         // 按钮
         appear(kOf(b, COMP.btn), [40, 300, 258, 40], () => {
@@ -385,7 +385,7 @@ export function create(kit) {
         });
         // 功能区
         appear(kOf(b, COMP.feat), [36, 376, 340, 56], () => {
-            ["∞", "✦", "▣", "⇄"].forEach((s, i) => {
+            ["⇄", "✦", "✎", "▣"].forEach((s, i) => {
                 const x = 56 + i * 84;
                 ctx.fillStyle = "rgba(255,255,255,0.05)";
                 ctx.strokeStyle = "rgba(255,255,255,0.14)";
@@ -394,7 +394,7 @@ export function create(kit) {
                 ctx.fill();
                 ctx.stroke();
                 kit.text(s, x, 392, 14, 600, C.violetSoft, { align: "center" });
-                kit.text(["无限画布", "AI 生图", "素材库", "协同创作"][i], x, 420, 11, 400, C.muted, { align: "center" });
+                kit.text(["画布创作", "AI 生图", "局部改图", "素材库"][i], x, 420, 11, 400, C.muted, { align: "center" });
             });
         });
         // 修好后的提示
@@ -481,7 +481,7 @@ export function create(kit) {
     function drawTerminal(b) {
         const T = T2(b);
         kit.panel(T, { border: "rgba(217,119,87,0.3)" }, (ww, hh) => {
-            kit.text("zsh — infinite-canvas", ww / 2, 18, 14, 500, C.muted, { mono: true, align: "center", alpha: 0.7 });
+            kit.text("zsh — lehua-canvas", ww / 2, 18, 14, 500, C.muted, { mono: true, align: "center", alpha: 0.7 });
             const shown = LINES.filter(([at]) => b >= at);
             const scroll = termScroll(b);
             ctx.save();
@@ -492,7 +492,7 @@ export function create(kit) {
             let hx = 32;
             ctx.font = `500 24px ${MONO}`;
             ctx.textBaseline = "middle";
-            for (const [s, color] of [["~/infinite-canvas ", C.violetSoft], ["$ ", C.muted], ["claude", "#fff"]]) {
+            for (const [s, color] of [["~/lehua-canvas ", C.violetSoft], ["$ ", C.muted], ["claude", "#fff"]]) {
                 ctx.fillStyle = color;
                 ctx.fillText(s, hx, 78);
                 hx += ctx.measureText(s).width;
@@ -503,7 +503,7 @@ export function create(kit) {
             ctx.stroke();
             kit.text("Claude Code", 250, 162, 32, 700, "#fff", { mono: true });
             kit.text("Opus 5.5", 250, 206, 21, 500, C.muted, { mono: true });
-            kit.text("~/infinite-canvas", 250, 240, 21, 500, C.muted, { mono: true });
+            kit.text("~/lehua-canvas", 250, 240, 21, 500, C.muted, { mono: true });
             if (b < 19.3) {
                 kit.text(">", 36, 352, 24, 500, C.orange, { mono: true });
                 kit.text('Try "一起做个画布网站吧"', 70, 352, 22, 400, C.muted, { mono: true, alpha: 0.75 });
