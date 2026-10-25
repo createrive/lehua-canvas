@@ -106,7 +106,7 @@ export default function IndexPage() {
                 <button
                     type="button"
                     onClick={() => filmRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
-                    className="relative flex shrink-0 flex-col items-center gap-1 self-center pb-16 pl-[0.2em] !text-[17px] tracking-[0.2em] !text-[var(--hero-text)] opacity-75 transition hover:opacity-100"
+                    className="relative flex shrink-0 flex-col items-center gap-1 self-center pb-6 pl-[0.2em] !text-[17px] tracking-[0.2em] !text-[var(--hero-text)] opacity-75 transition hover:opacity-100"
                 >
                     探索更多可能
                     <ChevronDown className="size-5 motion-safe:animate-bounce" />

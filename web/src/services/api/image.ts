@@ -475,7 +475,8 @@ const MJ2_MAX_REFERENCES = 5;
 
 /**
  * 怪兽AI（api.eaheng.com）。它的 gpt-image-2.5 系列和沧源的模型名一模一样，规则却不同：
- *  - 后缀 -high / -max 是画质档（实际档位以 quality 为准），不是分辨率；不带后缀的恒为 medium。
+ *  - 后缀 -high / -max 是画质档（实际档位以 quality 为准），不是分辨率；-flare / -sunburst 也按 quality 出图，
+ *    只有不带任何后缀的 gpt-image-2.5 恒为 medium。
  *  - 同一个模型名同时管 1K / 2K / 4K，档位由面板的「分辨率」选；宽高比按沧源 k 系列同一套预算换算成
  *    显式像素（4K 的 1:1 → 2880x2880、9:16 → 2160x3840，和对方实测的尺寸一致）。
  *  - 同步的 OpenAI 接口：文生图 JSON /images/generations，参考图和蒙版 multipart /images/edits。
@@ -503,9 +504,9 @@ export function supportsGeminiImageSize(model: string) {
     return /gemini-3|nano-banana/i.test(model);
 }
 
-/** 只有带 -high / -max 后缀的才认 quality，不带后缀的发了也是 medium。 */
+/** 带 -high / -max 后缀的和 -flare / -sunburst 认 quality；不带后缀的 gpt-image-2.5 发了也是 medium。 */
 export function isEahengQualityModel(model: string) {
-    return /-(high|max)$/i.test(model.trim());
+    return /-(high|max|flare|sunburst)$/i.test(model.trim());
 }
 
 function eahengImageFields(requestConfig: AiConfig, ratio: string | undefined) {
