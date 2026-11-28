@@ -289,9 +289,9 @@ function isGptImage2Model(config: AiConfig) {
     return model.includes("gpt-image-2") && !isTierlessGptImage25Model(config);
 }
 
-/** Any gpt-image-2.5 SKU (`-flare` / `-sunburst`, identical apart from the name), tiered or not. */
+/** Any gpt-image-2.5 SKU (`-flare` / `-sunburst`, identical apart from the name), tiered or not. 2.6 的规则和 2.5 完全相同，一并算在这里。 */
 function isGptImage25Model(config: AiConfig) {
-    return (config.model || config.imageModel || "").toLowerCase().includes("gpt-image-2.5");
+    return /gpt-image-2\.[56]/i.test(config.model || config.imageModel || "");
 }
 
 /**
@@ -345,12 +345,12 @@ export function selectedImageResolution(config: AiConfig) {
 }
 
 /**
- * 沧源的聚合模型 gpt-image-2-x / gpt-image-2.5-x：清晰度由 `tier` 选，2.5-x 还要用 `series`（flare |
+ * 沧源的聚合模型 gpt-image-2-x / gpt-image-2.5-x / gpt-image-2.6-x：清晰度由 `tier` 选，2.5-x / 2.6-x 还要用 `series`（flare |
  * sunburst）选产品线。tier 为 1k / 2k / 4k 时和对应的 k 公共名完全相同，所以其余规则都走带档位的
  * gpt-image-2 / 2.5。tier 还有个默认档 web，本站不用，只从面板的「分辨率」里取 1K / 2K / 4K。
  */
 export function isGptImageAggregateModel(model: string) {
-    return /gpt-image-2(\.5)?-x$/i.test((model || "").trim());
+    return /gpt-image-2(\.[56])?-x$/i.test((model || "").trim());
 }
 
 export const IMAGE_SERIES = ["flare", "sunburst"];
@@ -410,11 +410,26 @@ function midjourneyReference(config: AiConfig, hasMask: boolean): MidjourneyRefe
 }
 
 // Per-role reference caps: a retouch has a single canvas, and "edit" tops out at four objects.
-// The remaining roles have no published cap (0 means "no limit").
-function midjourneyMaxReferenceImages(reference: MidjourneyReference) {
+// The remaining roles have no published cap (0 means "no limit") — except on the bare `midjourney`, capped at 4.
+function midjourneyMaxReferenceImages(reference: MidjourneyReference, model: string) {
     if (reference === "editor") return 1;
-    if (reference === "edit") return 4;
+    if (reference === "edit" || isMidjourneyHdModel(model)) return 4;
     return 0;
+}
+
+/**
+ * 沧源不带档位的 `midjourney`：字段和 1k/2k 相同（speed、reference、蒙版走 editor），清晰度不在模型名里，
+ * 而是 `hd` 字段（标准 1:1 约 1024、HD 约 2048）。面板上存在 imageResolution 里，1K = 标准、2K = HD。
+ * 参考图最多 4 张。
+ */
+export function isMidjourneyHdModel(model: string) {
+    return /(^|:)midjourney$/i.test((model || "").trim());
+}
+
+// HD 只在 V8（8.1 / 8.2，不写版本默认 8.2）可用；提示词写了 --hd 就以提示词为准，不再发字段。
+function midjourneyHd(config: AiConfig, prompt: string) {
+    if (!isMidjourneyHdModel(config.model) || config.imageResolution !== "2K" || /(^|\s)--hd(\s|$)/i.test(prompt)) return false;
+    return !/(^|\s)--niji(\s|=|$)/i.test(prompt) && !/(^|\s)--(v|version)[\s=]+[^\s=8]/i.test(prompt);
 }
 
 type MidjourneyRequest = {
@@ -424,6 +439,7 @@ type MidjourneyRequest = {
     reference?: MidjourneyReference;
     size?: string;
     speed?: string;
+    hd?: boolean;
     mask?: string;
 };
 
@@ -446,6 +462,7 @@ function buildMidjourneyRequest(config: AiConfig, prompt: string, hasImages: boo
         ...(hasImages ? { reference: role } : {}),
         ...(size ? { size } : {}),
         ...(promptSetsSpeed(prompt) ? {} : { speed: midjourneySpeed(config) }),
+        ...(midjourneyHd(config, prompt) ? { hd: true } : {}),
         ...(mask ? { mask } : {}),
     };
 }
@@ -552,7 +569,7 @@ export function supportsImageBackground(config: AiConfig, model = config.model) 
     const value = (model || "").toLowerCase();
     // The tier-less gpt-image-2.5 is the one SKU in the family without a background parameter; its
     // -1k/-2k/-4k siblings carry the full gpt-image-2 field set.
-    return value.includes("gpt-image-2") && (!value.includes("gpt-image-2.5") || /(1k|2k|4k)/.test(value) || isGptImageAggregateModel(value));
+    return value.includes("gpt-image-2") && (!/gpt-image-2\.[56]/.test(value) || /(1k|2k|4k)/.test(value) || isGptImageAggregateModel(value));
 }
 
 /**
@@ -638,7 +655,8 @@ function isMidjourney2kModel(config: AiConfig) {
 function stripUnsupportedMidjourneyFlags(prompt: string, config: AiConfig) {
     // Literal regexes rather than RegExp-from-template: `\s` inside a template literal collapses to
     // a bare "s", which silently turns the pattern into nonsense that matches almost nothing.
-    const pattern = isMidjourney2kModel(config) ? /(^|\s)--turbo(?=\s|$)/gi : /(^|\s)--(hd|turbo)(?=\s|$)/gi;
+    // 不带档位的 midjourney 认 hd，--hd 也保留。
+    const pattern = isMidjourney2kModel(config) || isMidjourneyHdModel(config.model) ? /(^|\s)--turbo(?=\s|$)/gi : /(^|\s)--(hd|turbo)(?=\s|$)/gi;
     const stripped = prompt.replace(pattern, "$1");
     // Tidy the gap the removal leaves behind without touching the blank line the system prompt adds.
     return stripped
@@ -1521,6 +1539,7 @@ function imageGenerationModelFields(requestConfig: AiConfig, requestSize: string
             ...(midjourney.size ? { size: midjourney.size } : {}),
             ...(midjourney.speed ? { speed: midjourney.speed } : {}),
             ...(midjourney.reference ? { reference: midjourney.reference } : {}),
+            ...(midjourney.hd ? { hd: true } : {}),
         };
     }
     // The quality-tier Gemini models (nano-banana-2.1, 3-pro, 3.1-flash): a whitelisted ratio in `size`,
@@ -1651,14 +1670,14 @@ export async function createEditTask(config: AiConfig, prompt: string, reference
         if (references.length > MJ2_MAX_REFERENCES) throw new Error(`${requestConfig.model} 最多支持 ${MJ2_MAX_REFERENCES} 张参考图，请减少参考图数量`);
     } else if (isMidjourneyImageModel(requestConfig)) {
         const role = midjourneyReference(requestConfig, Boolean(mask));
-        const maxReferences = midjourneyMaxReferenceImages(role);
+        const maxReferences = midjourneyMaxReferenceImages(role, requestConfig.model);
         if (maxReferences && references.length > maxReferences) {
-            throw new Error(`Midjourney ${role === "editor" ? "局部编辑只能使用 1 张源图" : `的「改已有物体」最多支持 ${maxReferences} 张参考图`}，请减少参考图数量`);
+            throw new Error(`Midjourney ${role === "editor" ? "局部编辑只能使用 1 张源图" : `${role === "edit" ? "的「改已有物体」" : ""}最多支持 ${maxReferences} 张参考图`}，请减少参考图数量`);
         }
     }
     // gpt-image-2.5 caps an edit at 9 reference images; say so here rather than let it 400 upstream.
     if (isGptImage25Model(requestConfig) && references.length > GPT_IMAGE_25_MAX_REFERENCES) {
-        throw new Error(`gpt-image-2.5 最多支持 ${GPT_IMAGE_25_MAX_REFERENCES} 张参考图，请减少参考图数量`);
+        throw new Error(`${requestConfig.model} 最多支持 ${GPT_IMAGE_25_MAX_REFERENCES} 张参考图，请减少参考图数量`);
     }
     if (isGeminiQualityTierModel(requestConfig.model)) {
         if (mask) throw new Error(`${requestConfig.model} 不支持蒙版编辑，请换用其他模型`);

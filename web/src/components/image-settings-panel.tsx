@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { ConfigProvider } from "antd";
 
 import { type CanvasTheme } from "@/lib/canvas-theme";
-import { IMAGE_RESOLUTIONS, IMAGE_SERIES, isEahengImageModel, isEahengQualityModel, isGeminiImageModel, isGeminiQualityTierModel, isGptImageAggregateModel, isMj2Model, selectedImageResolution, selectedImageSeries, supportsGeminiImageSize } from "@/services/api/image";
+import { IMAGE_RESOLUTIONS, IMAGE_SERIES, isEahengImageModel, isEahengQualityModel, isGeminiImageModel, isGeminiQualityTierModel, isGptImageAggregateModel, isMidjourneyHdModel, isMj2Model, selectedImageResolution, selectedImageSeries, supportsGeminiImageSize } from "@/services/api/image";
 import { modelOptionName, type AiConfig } from "@/stores/use-config-store";
 
 const aspectOptions = [
@@ -58,6 +58,12 @@ const qualityOptions = [
 const midjourneySpeedOptions = [
     { value: "relax", label: "Relax 较慢" },
     { value: "fast", label: "Fast 较快" },
+];
+
+// 不带档位的 midjourney 的 hd 开关，借用 imageResolution 存：1K = 标准，2K = HD。
+const midjourneyHdOptions = [
+    { value: "1K", label: "标准" },
+    { value: "2K", label: "HD" },
 ];
 
 // What Midjourney should do with the reference images. Only shown once there are some.
@@ -134,17 +140,19 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
     // 模型名同时管 1K / 2K / 4K，所以档位由下面的「分辨率」选；画质只给带 -high / -max 后缀的。
     // 这些都要先按渠道认出它，不能只看模型名。沧源的 Gemini 图像模型（2.1、3 Pro、3.1 Flash）也是
     // 一个名字管三档，同样用「分辨率」，但只有 10 种预设比例。Gemini 调用格式的渠道同样只有 10 种预设，Gemini 3 一代也用「分辨率」。
-    // 沧源的聚合模型 gpt-image-2-x / 2.5-x 就是带档位的 gpt-image-2 / 2.5，档位来自「分辨率」；2.5-x 另有
-    // 「系列」选 flare / sunburst。
+    // 沧源的聚合模型 gpt-image-2-x / 2.5-x / 2.6-x 就是带档位的 gpt-image-2 / 2.5，档位来自「分辨率」；2.5-x、2.6-x 另有
+    // 「系列」选 flare / sunburst。沧源不带档位的 midjourney 另有「清晰度」（hd）。
     const activeModel = modelOptionName(imageModel || "");
     const isEaheng = isEahengImageModel(config, imageModel || "");
     const isAggregate = !isEaheng && isGptImageAggregateModel(activeModel);
     const isTieredModel = /(1k|2k|4k)/i.test(activeModel) || isAggregate;
-    const isTierlessGptImage25 = !isEaheng && /gpt-image-2\.5/i.test(activeModel) && !isTieredModel;
+    const isTierlessGptImage25 = !isEaheng && /gpt-image-2\.[56]/i.test(activeModel) && !isTieredModel;
     const isGptImage = /gpt-image-2/i.test(activeModel) && !isTierlessGptImage25;
     const isMidjourney = /midjourney/i.test(activeModel);
     // mj2 沿用 MJ 的比例和「生成次数」，但没有速度档和参考方式。
     const isMj2 = isMj2Model(activeModel);
+    const isMidjourneyHd = isMidjourneyHdModel(activeModel);
+    const activeHd = config.imageResolution === "2K" ? "2K" : "1K";
     const isGeminiQualityTier = isGeminiQualityTierModel(activeModel);
     const isGemini = isGeminiImageModel(config, imageModel || "");
     const visibleAspectOptions = aspectOptionsForModel(isMidjourney);
@@ -262,7 +270,7 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                         </div>
                     ) : null}
                 </div>
-                {isAggregate && /gpt-image-2\.5/i.test(activeModel) ? (
+                {isAggregate && /gpt-image-2\.[56]/i.test(activeModel) ? (
                     <div className="space-y-2.5">
                         <SettingTitle color={theme.node.muted}>系列</SettingTitle>
                         <div className="grid grid-cols-2 gap-2.5">
@@ -286,6 +294,21 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                                     {item}
                                 </OptionPill>
                             ))}
+                        </div>
+                    </div>
+                ) : null}
+                {isMidjourneyHd ? (
+                    <div className="space-y-2.5">
+                        <SettingTitle color={theme.node.muted}>清晰度</SettingTitle>
+                        <div className="grid grid-cols-2 gap-2.5">
+                            {midjourneyHdOptions.map((item) => (
+                                <OptionPill key={item.value} selected={activeHd === item.value} theme={theme} onClick={() => onConfigChange("imageResolution", item.value)}>
+                                    {item.label}
+                                </OptionPill>
+                            ))}
+                        </div>
+                        <div className="px-1 text-xs" style={{ color: theme.node.muted }}>
+                            {activeHd === "2K" ? "1:1 时边长约 2048，只在 V8（8.1 / 8.2）生效" : "1:1 时边长约 1024"}
                         </div>
                     </div>
                 ) : null}

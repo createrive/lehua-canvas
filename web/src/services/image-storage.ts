@@ -26,8 +26,23 @@ export async function uploadImage(input: string | Blob): Promise<UploadedImage> 
     await store.setItem(storageKey, blob);
     const url = URL.createObjectURL(blob);
     objectUrls.set(storageKey, url);
-    const meta = await readImageMeta(url);
-    return { url, storageKey, width: meta.width, height: meta.height, bytes: blob.size, mimeType: blob.type || meta.mimeType };
+    const meta = (await readBlobSize(blob)) || (await readImageMeta(url));
+    return { url, storageKey, width: meta.width, height: meta.height, bytes: blob.size, mimeType: blob.type || "image/png" };
+}
+
+/**
+ * 直接从图片数据读宽高。readImageMeta 3 秒没读出来就报 1024x1024，Midjourney 一次 4 张大 PNG 同时入库时
+ * 经常超时，结果卡片和画布节点就拿到了假尺寸。这里不设超时，解码失败才退回 readImageMeta。
+ */
+async function readBlobSize(blob: Blob) {
+    try {
+        const bitmap = await createImageBitmap(blob);
+        const size = { width: bitmap.width, height: bitmap.height };
+        bitmap.close();
+        return size;
+    } catch {
+        return null;
+    }
 }
 
 export async function storeGeneratedImage(input: string | Blob): Promise<UploadedImage> {
