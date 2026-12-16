@@ -6,7 +6,7 @@ import { Button } from "antd";
 import { ImageSettingsPanel, imageSizeLabel } from "@/components/image-settings-panel";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useThemeStore } from "@/stores/use-theme-store";
-import { isMidjourneyModel } from "@/services/api/image";
+import { countsImageSubmissions, isBareMidjourneyModel } from "@/services/api/image";
 import type { AiConfig } from "@/stores/use-config-store";
 
 type CanvasImageSettingsPopoverProps = {
@@ -28,9 +28,10 @@ export function CanvasImageSettingsPopover({ config, onConfigChange, onOpenChang
     const [open, setOpen] = useState(false);
     const [buttonRect, setButtonRect] = useState<DOMRect | null>(null);
     const count = Math.max(1, Math.min(15, Math.floor(Math.abs(Number(config.count)) || 1)));
-    // Matches the settings panel: Midjourney counts submissions (4 images each), not images.
-    const countUnit = isMidjourneyModel(config.model) ? "次" : "张";
-    const activeSize = config.size || "auto";
+    // Matches the settings panel: Midjourney (and a layered nano-banana-3) counts submissions, not images.
+    const countUnit = countsImageSubmissions(config.model, config.imageLayers) ? "次" : "张";
+    // 不带档位的 midjourney 不用面板上的比例，按钮上也不显示。
+    const sizeLabel = isBareMidjourneyModel(config.model) ? "" : `${imageSizeLabel(config.size || "auto")} · `;
     const updateOpen = (nextOpen: boolean) => {
         setOpen(nextOpen);
         onOpenChange?.(nextOpen);
@@ -66,7 +67,8 @@ export function CanvasImageSettingsPopover({ config, onConfigChange, onOpenChang
             <span ref={buttonRef} className="inline-flex min-w-0">
                 <Button size="small" type="text" className={buttonClassName || "!h-8 !max-w-[180px] !justify-start !rounded-full !px-2.5"} style={{ background: theme.node.fill, color: theme.node.text }} icon={<Settings2 className="size-3.5" />} onClick={() => updateOpen(!open)}>
                     <span className="truncate">
-                        {imageSizeLabel(activeSize)} · {count} {countUnit}
+                        {sizeLabel}
+                        {count} {countUnit}
                     </span>
                 </Button>
             </span>

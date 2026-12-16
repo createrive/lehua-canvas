@@ -260,7 +260,8 @@ function asyncRequestSize(config: AiConfig, quality: string | undefined, hasMask
     // snapping its real ratio onto the list would recompose the picture. (The tiered SKUs take the
     // gpt-image-2 path below, which converts the ratio to pixels inside the tier budget.)
     // The quality-tier Gemini models (nano-banana-2.1, 3-pro, 3.1-flash) list exactly the same ten
-    // ratios (and take no mask at all).
+    // ratios (and take no mask at all). nano-banana-3 adds four long strips.
+    if (isNanoBanana3Model(config.model)) return snapRequestRatio(config.size, NANO_BANANA_3_RATIO_OPTIONS);
     if (isTierlessGptImage25Model(config) || isGeminiQualityTierModel(config.model)) {
         return hasMask ? undefined : snapRequestRatio(config.size, GPT_IMAGE_25_RATIO_OPTIONS);
     }
@@ -307,6 +308,13 @@ function isTierlessGptImage25Model(config: AiConfig) {
 // gpt-image-2.5's ratios (gemini-nano-banana-2.1's and the Gemini-format channels' too): the shared
 // presets plus 21:9. "auto" is expressed by sending no size.
 const GPT_IMAGE_25_RATIO_OPTIONS = [...IMAGE_RATIO_OPTIONS, { value: "21:9", width: 21, height: 9 }];
+const NANO_BANANA_3_RATIO_OPTIONS = [
+    ...GPT_IMAGE_25_RATIO_OPTIONS,
+    { value: "1:4", width: 1, height: 4 },
+    { value: "4:1", width: 4, height: 1 },
+    { value: "1:8", width: 1, height: 8 },
+    { value: "8:1", width: 8, height: 1 },
+];
 const GPT_IMAGE_25_MAX_REFERENCES = 9;
 
 // The Adobe Firefly async families on this relay (gpt-image-2*, nano-banana-*), gpt-image-2.5
@@ -322,11 +330,30 @@ function isFireflyImageModel(config: AiConfig) {
  * 1K / 2K / 4K。和 nano-banana 带档位的走同一份统一 JSON 契约，区别在清晰度不看模型名，而是发
  * `quality: 1k | 2k | 4k`（由面板的「分辨率」选，不发 web、不发 tier）。`size` 只能是 10 种比例之一，n 只能为 1，参考图最多
  * 14 张，不支持蒙版。同名模型在 Gemini 调用格式的渠道上走原生接口，那条路径先分流，不经过这里。
+ * gemini-nano-banana-3 也在这一族里，差异见 isNanoBanana3Model。
  */
 export function isGeminiQualityTierModel(model: string) {
-    return /nano-banana-2\.1|gemini-3-pro-image|gemini-3\.1-flash-image/i.test(model || "");
+    return /nano-banana-(2\.1|3)|gemini-3-pro-image|gemini-3\.1-flash-image/i.test(model || "");
 }
 const GEMINI_QUALITY_TIER_MAX_REFERENCES = 14;
+
+/**
+ * 沧源的 gemini-nano-banana-3：在上面那一族的基础上，size 多了 4 种长条比例（共 14 种 + auto），quality 多一档
+ * 8k，还认 background（auto / opaque / transparent，透明是真 RGBA PNG）和拆图 layer + layer_max_count（按实际
+ * 交付层数计费），thinking_level 固定发 high。拆图时一次请求回多张（各层），结果位按最多层数 +1 预留。
+ */
+export function isNanoBanana3Model(model: string) {
+    return /nano-banana-3/i.test(model || "");
+}
+export const NANO_BANANA_3_RESOLUTIONS = ["1K", "2K", "4K", "8K"];
+export const NANO_BANANA_3_MAX_LAYERS = 6;
+export const NANO_BANANA_3_DEFAULT_LAYERS = 4;
+
+/** 拆图的最多层数，0 表示不拆。存在 config.imageLayers 里，一个字段同时管开关和层数。 */
+export function nanoBanana3Layers(value: string | undefined) {
+    const layers = Math.floor(Number(value) || 0);
+    return layers >= 1 && layers <= NANO_BANANA_3_MAX_LAYERS ? layers : 0;
+}
 
 /** 只有 nano-banana-2.1 认 Gemini 原生接口的思考档。 */
 export function isNanoBanana21Model(model: string) {
@@ -340,8 +367,8 @@ export function isNanoBanana21Model(model: string) {
  */
 export const IMAGE_RESOLUTIONS = ["1K", "2K", "4K"];
 
-export function selectedImageResolution(config: AiConfig) {
-    return IMAGE_RESOLUTIONS.includes(config.imageResolution) ? config.imageResolution : "4K";
+export function selectedImageResolution(config: AiConfig, resolutions = IMAGE_RESOLUTIONS) {
+    return resolutions.includes(config.imageResolution) ? config.imageResolution : "4K";
 }
 
 /**
@@ -410,36 +437,30 @@ function midjourneyReference(config: AiConfig, hasMask: boolean): MidjourneyRefe
 }
 
 // Per-role reference caps: a retouch has a single canvas, and "edit" tops out at four objects.
-// The remaining roles have no published cap (0 means "no limit") — except on the bare `midjourney`, capped at 4.
-function midjourneyMaxReferenceImages(reference: MidjourneyReference, model: string) {
+// The remaining roles have no published cap (0 means "no limit").
+function midjourneyMaxReferenceImages(reference: MidjourneyReference) {
     if (reference === "editor") return 1;
-    if (reference === "edit" || isMidjourneyHdModel(model)) return 4;
+    if (reference === "edit") return 4;
     return 0;
 }
 
 /**
- * 沧源不带档位的 `midjourney`：字段和 1k/2k 相同（speed、reference、蒙版走 editor），清晰度不在模型名里，
- * 而是 `hd` 字段（标准 1:1 约 1024、HD 约 2048）。面板上存在 imageResolution 里，1K = 标准、2K = HD。
- * 参考图最多 4 张。
+ * 沧源不带档位的 `midjourney`：比例、版本、风格、排除项都按 MJ 写法写在提示词末尾，请求里只认
+ * speed（relax / fast / turbo）/ images / response_format / async。没有 size、hd、reference，不支持蒙版，
+ * 参考图最多 4 张，端点按统一契约跟着载荷走（带 images[] 就是 /edits）。提示词原样发送。
  */
-export function isMidjourneyHdModel(model: string) {
+export function isBareMidjourneyModel(model: string) {
     return /(^|:)midjourney$/i.test((model || "").trim());
 }
-
-// HD 只在 V8（8.1 / 8.2，不写版本默认 8.2）可用；提示词写了 --hd 就以提示词为准，不再发字段。
-function midjourneyHd(config: AiConfig, prompt: string) {
-    if (!isMidjourneyHdModel(config.model) || config.imageResolution !== "2K" || /(^|\s)--hd(\s|$)/i.test(prompt)) return false;
-    return !/(^|\s)--niji(\s|=|$)/i.test(prompt) && !/(^|\s)--(v|version)[\s=]+[^\s=8]/i.test(prompt);
-}
+const BARE_MIDJOURNEY_MAX_REFERENCES = 4;
 
 type MidjourneyRequest = {
-    /** Picks the endpoint. On 1k/2k only "editor" is an edit; mj2 follows the payload like everyone else. */
+    /** Picks the endpoint. On 1k/2k only "editor" is an edit; mj2 and the bare midjourney follow the payload like everyone else. */
     kind: ImageTaskKind;
     /** The wire field, omitted for text-to-image where the role has nothing to describe. */
     reference?: MidjourneyReference;
     size?: string;
     speed?: string;
-    hd?: boolean;
     mask?: string;
 };
 
@@ -457,12 +478,14 @@ function buildMidjourneyRequest(config: AiConfig, prompt: string, hasImages: boo
     const size = role === "editor" || promptSetsAspectRatio(prompt) ? undefined : midjourneyRequestSize(config.size);
     // mj2 只发 size，带参考图就走 /edits。它的蒙版在 createEditTask 里已经拦掉，这里不会是 editor。
     if (isMj2Model(config.model)) return { kind: hasImages ? "edits" : "generations", ...(size ? { size } : {}) };
+    const speed = promptSetsSpeed(prompt) ? {} : { speed: midjourneySpeed(config) };
+    // 不带档位的 midjourney 只发 speed，比例等都在提示词里；蒙版同样在 createEditTask 里拦掉了。
+    if (isBareMidjourneyModel(config.model)) return { kind: hasImages ? "edits" : "generations", ...speed };
     return {
         kind: role === "editor" ? "edits" : "generations",
         ...(hasImages ? { reference: role } : {}),
         ...(size ? { size } : {}),
-        ...(promptSetsSpeed(prompt) ? {} : { speed: midjourneySpeed(config) }),
-        ...(midjourneyHd(config, prompt) ? { hd: true } : {}),
+        ...speed,
         ...(mask ? { mask } : {}),
     };
 }
@@ -565,25 +588,42 @@ async function postEahengImage(requestConfig: AiConfig, prompt: string, n: numbe
  * image, whose requests never carry the parameter in the first place.
  */
 export function supportsImageBackground(config: AiConfig, model = config.model) {
-    if (isEahengImageModel(config, model)) return true;
+    if (isEahengImageModel(config, model) || isNanoBanana3Model(model)) return true;
     const value = (model || "").toLowerCase();
     // The tier-less gpt-image-2.5 is the one SKU in the family without a background parameter; its
     // -1k/-2k/-4k siblings carry the full gpt-image-2 field set.
     return value.includes("gpt-image-2") && (!/gpt-image-2\.[56]/.test(value) || /(1k|2k|4k)/.test(value) || isGptImageAggregateModel(value));
 }
 
+/** 一次请求预留几个结果位：Midjourney 固定 4 张；nano-banana-3 拆图按最多层数 +1（回包可能另带一张合成图）；其余 1 张。 */
+function imageSlotsPerRequest(model: string, imageLayers?: string) {
+    if (isMidjourneyModel(model)) return MIDJOURNEY_IMAGES_PER_REQUEST;
+    const layers = isNanoBanana3Model(model) ? nanoBanana3Layers(imageLayers) : 0;
+    return layers ? layers + 1 : 1;
+}
+
+/** 一次请求出多张的，面板上数的是「生成次数」而不是张数。 */
+export function countsImageSubmissions(model: string, imageLayers?: string) {
+    return imageSlotsPerRequest(model, imageLayers) > 1;
+}
+
+/** nano-banana-3 拆图预留的结果位，没交付的层在结束后隐藏，不算失败。 */
+export function hidesUnusedImageSlots(model: string, slotCount: number) {
+    return slotCount > 1 && isNanoBanana3Model(model);
+}
+
 /**
- * How many result slots the configured count asks for. For Midjourney the count is a number of
- * SUBMISSIONS, not of images — one submission always renders 4 — so it opens four slots each. Every
- * other model counts images directly, one per request.
+ * How many result slots the configured count asks for. For Midjourney (and a layered nano-banana-3)
+ * the count is a number of SUBMISSIONS, not of images — one submission renders several — so each
+ * opens several slots. Every other model counts images directly, one per request.
  */
-export function imageResultSlotCount(count: number, model: string) {
-    return isMidjourneyModel(model) ? count * MIDJOURNEY_IMAGES_PER_REQUEST : count;
+export function imageResultSlotCount(count: number, model: string, imageLayers?: string) {
+    return count * imageSlotsPerRequest(model, imageLayers);
 }
 
 /** Slot indexes grouped into the batches a single request can fill (one slot per batch by default). */
-export function imageRequestBatches(count: number, model: string) {
-    const size = isMidjourneyModel(model) ? MIDJOURNEY_IMAGES_PER_REQUEST : 1;
+export function imageRequestBatches(count: number, model: string, imageLayers?: string) {
+    const size = imageSlotsPerRequest(model, imageLayers);
     return Array.from({ length: Math.ceil(count / size) }, (_, batch) => Array.from({ length: Math.min(size, count - batch * size) }, (_, offset) => batch * size + offset));
 }
 
@@ -622,7 +662,9 @@ function midjourneyRequestSize(size: string) {
  * not "fast" (including those stale gears) means relax.
  */
 function midjourneySpeed(config: AiConfig) {
-    return (config.quality || "").trim().toLowerCase() === "fast" ? "fast" : "relax";
+    const speed = (config.quality || "").trim().toLowerCase();
+    // turbo 只有不带档位的 midjourney 认。
+    return speed === "fast" || (speed === "turbo" && isBareMidjourneyModel(config.model)) ? speed : "relax";
 }
 
 /**
@@ -635,7 +677,7 @@ function promptSetsAspectRatio(prompt: string) {
     return /(^|\s)--(ar|aspect)(\s|=|$)/i.test(prompt);
 }
 function promptSetsSpeed(prompt: string) {
-    return /(^|\s)--(fast|relax)(\s|$)/i.test(prompt);
+    return /(^|\s)--(fast|relax|turbo)(\s|$)/i.test(prompt);
 }
 
 // Midjourney's tier comes from the model name, and 2K is the only one --hd means anything on.
@@ -655,8 +697,7 @@ function isMidjourney2kModel(config: AiConfig) {
 function stripUnsupportedMidjourneyFlags(prompt: string, config: AiConfig) {
     // Literal regexes rather than RegExp-from-template: `\s` inside a template literal collapses to
     // a bare "s", which silently turns the pattern into nonsense that matches almost nothing.
-    // 不带档位的 midjourney 认 hd，--hd 也保留。
-    const pattern = isMidjourney2kModel(config) || isMidjourneyHdModel(config.model) ? /(^|\s)--turbo(?=\s|$)/gi : /(^|\s)--(hd|turbo)(?=\s|$)/gi;
+    const pattern = isMidjourney2kModel(config) ? /(^|\s)--turbo(?=\s|$)/gi : /(^|\s)--(hd|turbo)(?=\s|$)/gi;
     const stripped = prompt.replace(pattern, "$1");
     // Tidy the gap the removal leaves behind without touching the blank line the system prompt adds.
     return stripped
@@ -668,8 +709,9 @@ function stripUnsupportedMidjourneyFlags(prompt: string, config: AiConfig) {
 // mj2 不写版本时上游默认的不是 8.2，所以提示词里没有 --v / --version / --niji 就在末尾补上。
 const MJ2_DEFAULT_VERSION = "8.2";
 
-/** 发给 MJ 的最终提示词：mj2 补版本、改 raw 写法，其余原样；1k/2k 删掉它不支持的参数。 */
+/** 发给 MJ 的最终提示词：不带档位的 midjourney 原样发；mj2 补版本、改 raw 写法；1k/2k 删掉它不支持的参数。 */
 function midjourneyPrompt(prompt: string, config: AiConfig) {
+    if (isBareMidjourneyModel(config.model)) return prompt;
     if (!isMj2Model(config.model)) return stripUnsupportedMidjourneyFlags(prompt, config);
     const versioned = /(^|\s)--(v|version|niji)(\s|=|$)/i.test(prompt) ? prompt : `${prompt.trimEnd()} --v ${MJ2_DEFAULT_VERSION}`;
     // V8 的 raw 是 --raw；V7 的写法 --style raw 和 --v 8.x 一起发会报「无效参数」（实测），--v 7 时保留原样。
@@ -729,7 +771,7 @@ function gptImageQuality(config: AiConfig) {
  * model's own default in place. Only gpt-image-2 accepts the parameter — nano-banana rejects it.
  */
 function gptImageBackground(config: AiConfig) {
-    if (!isGptImage2Model(config) && !isEahengImageConfig(config)) return undefined;
+    if (!isGptImage2Model(config) && !isEahengImageConfig(config) && !isNanoBanana3Model(config.model)) return undefined;
     const background = (config.imageBackground || "").trim().toLowerCase();
     return background === "transparent" || background === "opaque" ? background : undefined;
 }
@@ -902,15 +944,16 @@ async function hostedMaskEditPair(source: ReferenceImage, mask: ReferenceImage) 
     return { image, mask: maskUrl };
 }
 
-function shouldFetchTaskContentImage(config: AiConfig) {
+function shouldFetchTaskContentImage(config: AiConfig, imageCount = 1) {
     // All Firefly families expose the finished image over the HTTPS /content endpoint. Their
     // data[].url can point to a host the browser (mixed content) / CF proxy (403) can't reach,
     // so we always download via /content.
     //
     // Midjourney is deliberately excluded: /content serves a single file, but one submission returns
     // four images, so its data[].url list (already re-hosted by the platform) is the only complete
-    // result — collapsing it to /content would silently drop three of the four.
-    return isFireflyImageModel(config);
+    // result — collapsing it to /content would silently drop three of the four. A layered
+    // nano-banana-3 result (one image per layer) is the same case.
+    return isFireflyImageModel(config) && !(imageCount > 1 && isNanoBanana3Model(config.model));
 }
 
 // Midjourney's, gpt-image-2.5's and the quality-tier Gemini models' pages all ask for a 5-10s polling
@@ -953,7 +996,7 @@ async function taskOrImages(payload: ImageApiResponse, config: AiConfig, kind: I
     const images = imageItemsFromPayload(payload);
     if (images.length) {
         // 这里没有轮询循环可以重试，而图已经在手上了：/content 拿不到就退回 data[].url，别把整次创建拖垮。
-        const contentImage = shouldFetchTaskContentImage(config) && payload.id ? await fetchTaskContentImage(config, payload.id, options).catch(() => null) : null;
+        const contentImage = shouldFetchTaskContentImage(config, images.length) && payload.id ? await fetchTaskContentImage(config, payload.id, options).catch(() => null) : null;
         return { images: contentImage ? [contentImage] : images };
     }
     if (!payload.id) throw new Error(payload.error?.message || payload.msg || "接口没有返回图片");
@@ -987,7 +1030,7 @@ export async function pollImageTaskOnce(config: AiConfig, task: ImageGenerationT
         if (typeof response.data.code === "number" && response.data.code !== 0) return { status: "failed", error: response.data.msg || "任务查询失败" };
         const images = imageItemsFromPayload(response.data);
         if (images.length) {
-            const contentImage = shouldFetchTaskContentImage(requestConfig) ? await fetchTaskContentImage(requestConfig, task.id, options) : null;
+            const contentImage = shouldFetchTaskContentImage(requestConfig, images.length) ? await fetchTaskContentImage(requestConfig, task.id, options) : null;
             return { status: "completed", result: contentImage ? [contentImage] : images };
         }
         const status = (response.data.status || "").toLowerCase();
@@ -1539,7 +1582,16 @@ function imageGenerationModelFields(requestConfig: AiConfig, requestSize: string
             ...(midjourney.size ? { size: midjourney.size } : {}),
             ...(midjourney.speed ? { speed: midjourney.speed } : {}),
             ...(midjourney.reference ? { reference: midjourney.reference } : {}),
-            ...(midjourney.hd ? { hd: true } : {}),
+        };
+    }
+    // nano-banana-3: 同下，再加 8k、拆图和固定的 thinking_level（background 在 postImageTask 里统一发）。
+    if (isNanoBanana3Model(requestConfig.model)) {
+        const layers = nanoBanana3Layers(requestConfig.imageLayers);
+        return {
+            ...(requestSize ? { size: requestSize } : {}),
+            quality: selectedImageResolution(requestConfig, NANO_BANANA_3_RESOLUTIONS).toLowerCase(),
+            ...(layers ? { layer: true, layer_max_count: layers } : {}),
+            thinking_level: "high",
         };
     }
     // The quality-tier Gemini models (nano-banana-2.1, 3-pro, 3.1-flash): a whitelisted ratio in `size`,
@@ -1665,12 +1717,13 @@ export async function createEditTask(config: AiConfig, prompt: string, reference
             throw new Error(readCreateError(error));
         }
     }
-    if (isMj2Model(requestConfig.model)) {
+    if (isMj2Model(requestConfig.model) || isBareMidjourneyModel(requestConfig.model)) {
+        const maxReferences = isMj2Model(requestConfig.model) ? MJ2_MAX_REFERENCES : BARE_MIDJOURNEY_MAX_REFERENCES;
         if (mask) throw new Error(`${requestConfig.model} 不支持蒙版编辑，请换用其他模型`);
-        if (references.length > MJ2_MAX_REFERENCES) throw new Error(`${requestConfig.model} 最多支持 ${MJ2_MAX_REFERENCES} 张参考图，请减少参考图数量`);
+        if (references.length > maxReferences) throw new Error(`${requestConfig.model} 最多支持 ${maxReferences} 张参考图，请减少参考图数量`);
     } else if (isMidjourneyImageModel(requestConfig)) {
         const role = midjourneyReference(requestConfig, Boolean(mask));
-        const maxReferences = midjourneyMaxReferenceImages(role, requestConfig.model);
+        const maxReferences = midjourneyMaxReferenceImages(role);
         if (maxReferences && references.length > maxReferences) {
             throw new Error(`Midjourney ${role === "editor" ? "局部编辑只能使用 1 张源图" : `${role === "edit" ? "的「改已有物体」" : ""}最多支持 ${maxReferences} 张参考图`}，请减少参考图数量`);
         }

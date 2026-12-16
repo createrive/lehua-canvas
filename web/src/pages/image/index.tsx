@@ -19,7 +19,7 @@ import { modelOptionLabel, useConfigStore, useEffectiveConfig, type AiConfig } f
 import { useThemeStore } from "@/stores/use-theme-store";
 import { nanoid } from "nanoid";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
-import { createEditTask, createGenerationTask, imageRequestBatches, imageResultSlotCount, imageTaskTimeoutMessage, pollImageTask, supportsImageBackground, type GeneratedImageItem, type ImageGenerationTask } from "@/services/api/image";
+import { createEditTask, createGenerationTask, hidesUnusedImageSlots, imageRequestBatches, imageResultSlotCount, imageTaskTimeoutMessage, pollImageTask, supportsImageBackground, type GeneratedImageItem, type ImageGenerationTask } from "@/services/api/image";
 import { useUnloadGuard } from "@/hooks/use-unload-guard";
 import { deleteDemoImageLog } from "@/services/api/image-sync";
 import { deleteStoredImages, fetchImageBlob, getImageBlob, storeGeneratedImage, uploadImage } from "@/services/image-storage";
@@ -46,7 +46,8 @@ type GeneratedImage = {
 
 type GenerationResult = {
     id: string;
-    status: "pending" | "success" | "failed";
+    /** hidden：nano-banana-3 拆图按最多层数预留、最后没交付的位置，不显示也不算失败。 */
+    status: "pending" | "success" | "failed" | "hidden";
     image?: GeneratedImage;
     error?: string;
 };
@@ -79,7 +80,7 @@ type GenerationLog = {
     demo?: boolean;
 };
 
-type GenerationLogConfig = Pick<AiConfig, "model" | "imageModel" | "quality" | "imageBackground" | "imageReference" | "imageResolution" | "imageSeries" | "size" | "count">;
+type GenerationLogConfig = Pick<AiConfig, "model" | "imageModel" | "quality" | "imageBackground" | "imageReference" | "imageResolution" | "imageSeries" | "imageLayers" | "size" | "count">;
 
 type UpdateAiConfig = <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
 
@@ -144,8 +145,8 @@ export default function ImagePage() {
     const model = effectiveConfig.imageModel || effectiveConfig.model;
     const canGenerate = Boolean(prompt.trim());
     const generationCount = Math.max(1, Math.min(10, Number(config.count) || 1));
-    // Midjourney counts submissions, and each one fills four slots; every other model counts images.
-    const resultSlotCount = imageResultSlotCount(generationCount, model);
+    // Midjourney counts submissions, and each one fills four slots (a layered nano-banana-3 one per layer, plus one); every other model counts images.
+    const resultSlotCount = imageResultSlotCount(generationCount, model, effectiveConfig.imageLayers);
 
     useEffect(() => {
         if (!running || !startedAt) return;
@@ -260,13 +261,14 @@ export default function ImagePage() {
         const batchStartedAt = performance.now();
         setStartedAt(batchStartedAt);
 
-        const batches = imageRequestBatches(resultSlotCount, model);
+        const batches = imageRequestBatches(resultSlotCount, model, snapshot.config.imageLayers);
         const created = await Promise.allSettled(
             batches.map(() => (snapshot.references.length ? createEditTask(snapshot.config, snapshot.text, snapshot.references) : createGenerationTask(snapshot.config, snapshot.text))),
         );
 
         const tasks: GenerationLogTask[] = [];
         const readyImages: GeneratedImage[] = [];
+        let hiddenSlots = 0;
         let firstError = "";
         for (const [index, outcome] of created.entries()) {
             const slotIndexes = batches[index];
@@ -278,7 +280,11 @@ export default function ImagePage() {
             }
             // 同步渠道和 Gemini 当场就把图给了，没有任务 ID——这类请求天生不可恢复。
             if ("task" in outcome.value) tasks.push({ task: outcome.value.task, slotIndexes });
-            else readyImages.push(...(await fillSlots(outcome.value.images, slotIndexes, snapshot, performance.now() - batchStartedAt)));
+            else {
+                const filled = await fillSlots(outcome.value.images, slotIndexes, snapshot, performance.now() - batchStartedAt);
+                readyImages.push(...filled.images);
+                hiddenSlots += filled.hidden;
+            }
         }
 
         const log = buildLog({
@@ -288,10 +294,10 @@ export default function ImagePage() {
             references: snapshot.references,
             durationMs: performance.now() - batchStartedAt,
             successCount: readyImages.length,
-            failCount: resultSlotCount - readyImages.length - tasks.reduce((total, entry) => total + entry.slotIndexes.length, 0),
+            failCount: resultSlotCount - hiddenSlots - readyImages.length - tasks.reduce((total, entry) => total + entry.slotIndexes.length, 0),
             // The "N 张" tag counts images, while config.count stays the panel's own unit —
             // for Midjourney a count of submissions — so it can be restored on replay as-is.
-            requestedImageCount: resultSlotCount,
+            requestedImageCount: resultSlotCount - hiddenSlots,
             status: tasks.length ? "生成中" : readyImages.length ? "成功" : "失败",
             images: readyImages,
             tasks,
@@ -311,15 +317,17 @@ export default function ImagePage() {
         setResults((value) => slotIndexes.reduce((results, slotIndex) => updateResultAt(results, slotIndex, { status: "failed", error }), value));
     };
 
-    /** 把一次提交返回的图铺进它那一组结果位。返回真正存下来的图。 */
+    /** 把一次提交返回的图铺进它那一组结果位。返回真正存下来的图，和隐藏掉的位置数。 */
     const fillSlots = async (result: GeneratedImageItem[], slotIndexes: number[], snapshot: { config: AiConfig }, durationMs: number) => {
+        // nano-banana-3 拆图按最多层数 +1 预留了位置，没交付的层直接隐藏，不算失败。
+        const hideMissing = hidesUnusedImageSlots(snapshot.config.model, slotIndexes.length);
         const images = await Promise.all(
             slotIndexes.map(async (slotIndex, offset) => {
                 const image = result[offset];
                 // A submission that came back with fewer images than the group expects leaves the
                 // trailing slots empty; report those rather than showing them as stuck pending.
                 if (!image) {
-                    setResults((value) => updateResultAt(value, slotIndex, { status: "failed", error: "接口没有返回图片" }));
+                    setResults((value) => updateResultAt(value, slotIndex, hideMissing ? { status: "hidden" } : { status: "failed", error: "接口没有返回图片" }));
                     return null;
                 }
                 const stored = await storeGeneratedImage(image.dataUrl);
@@ -328,7 +336,8 @@ export default function ImagePage() {
                 return nextImage;
             }),
         );
-        return images.filter((image): image is GeneratedImage => Boolean(image));
+        const stored = images.filter((image): image is GeneratedImage => Boolean(image));
+        return { images: stored, hidden: hideMissing ? slotIndexes.length - stored.length : 0 };
     };
 
     /**
@@ -355,6 +364,7 @@ export default function ImagePage() {
         setStartedAt((value) => value || performance.now());
         const images = [...log.images];
         const stillPending: GenerationLogTask[] = [];
+        let hiddenSlots = 0;
         let canceled = false;
         try {
             await Promise.all(
@@ -367,7 +377,9 @@ export default function ImagePage() {
                             failSlots(entry.slotIndexes, `${imageTaskTimeoutMessage(outcome.detail)}（重新打开本页会继续获取结果）`);
                             return;
                         }
-                        images.push(...(await fillSlots(outcome.result, entry.slotIndexes, { config: taskConfig }, Date.now() - log.createdAt)));
+                        const filled = await fillSlots(outcome.result, entry.slotIndexes, { config: taskConfig }, Date.now() - log.createdAt);
+                        images.push(...filled.images);
+                        hiddenSlots += filled.hidden;
                     } catch (error) {
                         if (isCanceledError(error)) {
                             canceled = true;
@@ -386,7 +398,8 @@ export default function ImagePage() {
                 status: stillPending.length ? "生成中" : images.length ? "成功" : "失败",
                 images,
                 successCount: images.length,
-                failCount: Math.max(0, log.imageCount - images.length - pendingSlots),
+                imageCount: log.imageCount - hiddenSlots,
+                failCount: Math.max(0, log.imageCount - hiddenSlots - images.length - pendingSlots),
                 durationMs: Date.now() - log.createdAt,
             });
             if (!stillPending.length) images.length ? message.success("图片已生成") : message.error("生成失败");
@@ -551,6 +564,7 @@ export default function ImagePage() {
         if (log.config.imageReference) updateConfig("imageReference", log.config.imageReference);
         if (log.config.imageResolution) updateConfig("imageResolution", log.config.imageResolution);
         if (log.config.imageSeries) updateConfig("imageSeries", log.config.imageSeries);
+        if (log.config.imageLayers) updateConfig("imageLayers", log.config.imageLayers);
         if (log.config.size) updateConfig("size", log.config.size);
         if (log.config.count) updateConfig("count", log.config.count);
         const images: GenerationResult[] = log.images.map((image) => ({ id: image.id, status: "success", image: { ...image, requestedBackground: image.requestedBackground || (supportsImageBackground(config, log.config.imageModel || log.model) ? log.config.imageBackground : undefined) } }));
@@ -755,7 +769,7 @@ export default function ImagePage() {
                         {results.length ? (
                             <div className="grid items-start gap-4 sm:grid-cols-2 2xl:grid-cols-3">
                                 {results.map((result, index) =>
-                                    result.status === "success" && result.image ? (
+                                    result.status === "hidden" ? null : result.status === "success" && result.image ? (
                                         <ResultImageCard key={result.id} image={result.image} index={index} onEdit={addResultToReferences} onDownload={downloadImage} onSaveAsset={saveResultToAssets} />
                                     ) : result.status === "failed" ? (
                                         <FailedImageCard key={result.id} error={result.error || "生成失败"} onRetry={() => retryResult(index)} />
@@ -1194,6 +1208,7 @@ function normalizeLogConfig(log: Partial<GenerationLog>): GenerationLogConfig {
         imageReference: log.config?.imageReference || "",
         imageResolution: log.config?.imageResolution || "",
         imageSeries: log.config?.imageSeries || "",
+        imageLayers: log.config?.imageLayers || "",
         size: log.config?.size || log.size || "",
         count: log.config?.count || String(log.imageCount || log.successCount || 1),
     };
@@ -1250,6 +1265,7 @@ function buildLog({
         imageReference: config.imageReference,
         imageResolution: config.imageResolution,
         imageSeries: config.imageSeries,
+        imageLayers: config.imageLayers,
         size: config.size,
         count: config.count,
     };

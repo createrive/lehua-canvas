@@ -4,7 +4,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { BookOpen, Bot, Home, ImageIcon, Images, List, Menu, Music2, Plus, Redo2, Settings2, Trash2, Undo2, Upload, Video, X } from "lucide-react";
 import { saveAs } from "file-saver";
 
-import { createEditTask, createGenerationTask, imageRequestBatches, imageResultSlotCount, pollImageTask, requestEdit, requestGeneration, requestImageQuestion, supportsImageBackground, type ImageGenerationTask } from "@/services/api/image";
+import { createEditTask, createGenerationTask, hidesUnusedImageSlots, imageRequestBatches, imageResultSlotCount, pollImageTask, requestEdit, requestGeneration, requestImageQuestion, supportsImageBackground, type ImageGenerationTask } from "@/services/api/image";
 import { requestAudioGeneration, storeGeneratedAudio } from "@/services/api/audio";
 import { requestVideoGeneration, storeGeneratedVideo } from "@/services/api/video";
 import { defaultConfig, selectableModelsByCapability, type AiConfig, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
@@ -436,6 +436,13 @@ function InfiniteCanvasPage() {
         );
     }, []);
 
+    /** nano-banana-3 拆图按最多层数 +1 预留了节点，没交付的那几层直接移除，不标失败。调用前先把它们的请求登记清掉。 */
+    const removeUnusedImageTargets = useCallback((targetIds: string[]) => {
+        if (!targetIds.length) return;
+        setNodes((prev) => prev.filter((node) => !targetIds.includes(node.id)).map((node) => (node.metadata?.batchChildIds?.some((id) => targetIds.includes(id)) ? { ...node, metadata: { ...node.metadata, batchChildIds: node.metadata.batchChildIds.filter((id) => !targetIds.includes(id)) } } : node)));
+        setConnections((prev) => prev.filter((conn) => !targetIds.includes(conn.toNodeId)));
+    }, []);
+
     /**
      * 把一张出好的图落到目标节点上（批次的话顺带填一次根节点）。
      * 首次生成和刷新后的恢复共用这一份，两边写出来的节点必须长得一模一样。
@@ -527,7 +534,11 @@ function InfiniteCanvasPage() {
                     markImageTargetsFailed(memberIds, IMAGE_TASK_SLOW_HINT, true);
                     return;
                 }
-                await Promise.all(members.map((node) => applyGeneratedImage(node.id, node.metadata?.batchRootId, outcome.result[node.metadata?.pendingTask?.imageIndex ?? 0], controller)));
+                const imageAt = (node: CanvasNodeData) => outcome.result[node.metadata?.pendingTask?.imageIndex ?? 0];
+                const unused = hidesUnusedImageSlots(task.model, members.length) ? members.filter((node) => !imageAt(node)) : [];
+                unused.forEach((node) => finishGenerationRequest(node.id, controller));
+                removeUnusedImageTargets(unused.map((node) => node.id));
+                await Promise.all(members.filter((node) => !unused.includes(node)).map((node) => applyGeneratedImage(node.id, node.metadata?.batchRootId, imageAt(node), controller)));
             } catch (error) {
                 if (isGenerationCanceled(error)) return;
                 markImageTargetsFailed(memberIds, error instanceof Error ? error.message : "生成失败");
@@ -535,7 +546,7 @@ function InfiniteCanvasPage() {
                 members.forEach((node) => finishGenerationRequest(node.id, controller));
             }
         },
-        [applyGeneratedImage, effectiveConfig, finishGenerationRequest, isAiConfigReady, markImageTargetsFailed, startGenerationRequest],
+        [applyGeneratedImage, effectiveConfig, finishGenerationRequest, isAiConfigReady, markImageTargetsFailed, removeUnusedImageTargets, startGenerationRequest],
     );
 
     const resumePendingGenerations = useCallback(
@@ -2224,7 +2235,7 @@ function InfiniteCanvasPage() {
             let pendingChildIds: string[] = [];
             setNodes((prev) =>
                 prev.map((node) =>
-                    node.id === nodeId ? { ...node, metadata: { ...node.metadata, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: supportsImageBackground(generationConfig) ? generationConfig.imageBackground : undefined, imageReference: generationConfig.imageReference, imageResolution: generationConfig.imageResolution, imageSeries: generationConfig.imageSeries, count: getGenerationCount(generationConfig.count) } } : node,
+                    node.id === nodeId ? { ...node, metadata: { ...node.metadata, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: supportsImageBackground(generationConfig) ? generationConfig.imageBackground : undefined, imageReference: generationConfig.imageReference, imageResolution: generationConfig.imageResolution, imageSeries: generationConfig.imageSeries, imageLayers: generationConfig.imageLayers, count: getGenerationCount(generationConfig.count) } } : node,
                 ),
             );
             if (markSourceStatus) setNodes((prev) => prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, prompt: statusPrompt, status: NODE_STATUS_LOADING, errorDetails: undefined } } : node)));
@@ -2236,7 +2247,7 @@ function InfiniteCanvasPage() {
                     // from here on; `submissionCount` stays in the settings panel's own unit, because
                     // node metadata feeds straight back into config.count (see buildGenerationConfig).
                     const submissionCount = getGenerationCount(generationConfig.count);
-                    const count = imageResultSlotCount(submissionCount, generationConfig.model);
+                    const count = imageResultSlotCount(submissionCount, generationConfig.model, generationConfig.imageLayers);
                     const isConfigNode = sourceNode?.type === CanvasNodeType.Config;
                     const isImageNode = sourceNode?.type === CanvasNodeType.Image;
                     const isEmptyImageNode = isImageNode && !sourceNode?.metadata?.content;
@@ -2382,9 +2393,13 @@ function InfiniteCanvasPage() {
                             batch.forEach((targetId) => finishGenerationRequest(targetId, controller));
                             return;
                         }
-                        await Promise.all(batch.map((targetId, offset) => runImageTarget(targetId, images[offset])));
+                        // nano-banana-3 拆图：没交付的层对应的节点直接移除。
+                        const unused = hidesUnusedImageSlots(generationConfig.model, batch.length) ? batch.slice(images.length) : [];
+                        unused.forEach((targetId) => finishGenerationRequest(targetId, controller));
+                        removeUnusedImageTargets(unused);
+                        await Promise.all(batch.slice(0, batch.length - unused.length).map((targetId, offset) => runImageTarget(targetId, images[offset])));
                     };
-                    await Promise.all(imageRequestBatches(targetIds.length, generationConfig.model).map((indexes) => runImageBatch(indexes.map((index) => targetIds[index]))));
+                    await Promise.all(imageRequestBatches(targetIds.length, generationConfig.model, generationConfig.imageLayers).map((indexes) => runImageBatch(indexes.map((index) => targetIds[index]))));
                     if (count > 1) finishGenerationRequest(rootId, controller);
                     if (controller.signal.aborted) {
                         setNodes((prev) => prev.map((node) => (node.id === nodeId && isConfigNode && node.metadata?.status === NODE_STATUS_LOADING ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_IDLE, errorDetails: undefined } } : node)));
@@ -2596,6 +2611,7 @@ function InfiniteCanvasPage() {
                           imageReference: savedImageMetadata.imageReference || effectiveConfig.imageReference,
                           imageResolution: savedImageMetadata.imageResolution || effectiveConfig.imageResolution,
                           imageSeries: savedImageMetadata.imageSeries || effectiveConfig.imageSeries,
+                          imageLayers: savedImageMetadata.imageLayers || effectiveConfig.imageLayers,
                           size: savedImageMetadata.size || effectiveConfig.size,
                           count: "1",
                       }
@@ -2683,7 +2699,7 @@ function InfiniteCanvasPage() {
                 const imageConfig = NODE_DEFAULT_SIZE[CanvasNodeType.Image];
                 const imageSize = fitNodeSize(uploadedImage.width, uploadedImage.height, imageConfig.width, imageConfig.height);
                 const generationMetadata = savedImageMetadata?.generationType
-                    ? { generationType: savedImageMetadata.generationType, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: supportsImageBackground(generationConfig) ? generationConfig.imageBackground : undefined, imageReference: generationConfig.imageReference, imageResolution: generationConfig.imageResolution, imageSeries: generationConfig.imageSeries, count: savedImageMetadata.count || 1, references: savedImageMetadata.references }
+                    ? { generationType: savedImageMetadata.generationType, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: supportsImageBackground(generationConfig) ? generationConfig.imageBackground : undefined, imageReference: generationConfig.imageReference, imageResolution: generationConfig.imageResolution, imageSeries: generationConfig.imageSeries, imageLayers: generationConfig.imageLayers, count: savedImageMetadata.count || 1, references: savedImageMetadata.references }
                     : buildImageGenerationMetadata(useReferenceImages ? "edit" : "generation", generationConfig, 1, retryImages);
                 setNodes((prev) =>
                     prev.map((item) =>
@@ -3417,6 +3433,7 @@ function buildImageGenerationMetadata(type: CanvasImageGenerationType, config: A
         imageReference: config.imageReference,
         imageResolution: config.imageResolution,
         imageSeries: config.imageSeries,
+        imageLayers: config.imageLayers,
         count,
         references: references.map(referenceUrl).filter((url): url is string => Boolean(url)),
     };
@@ -3540,6 +3557,7 @@ function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | undefine
         imageReference: node?.metadata?.imageReference || config.imageReference || defaultConfig.imageReference,
         imageResolution: node?.metadata?.imageResolution || config.imageResolution || defaultConfig.imageResolution,
         imageSeries: node?.metadata?.imageSeries || config.imageSeries || defaultConfig.imageSeries,
+        imageLayers: node?.metadata?.imageLayers || config.imageLayers || defaultConfig.imageLayers,
         size: node?.metadata?.size || config.size || defaultConfig.size,
         videoSeconds: node?.metadata?.seconds || config.videoSeconds || defaultConfig.videoSeconds,
         vquality: node?.metadata?.vquality || config.vquality || defaultConfig.vquality,

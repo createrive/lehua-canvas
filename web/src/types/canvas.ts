@@ -48,6 +48,8 @@ export type CanvasNodeMetadata = {
     imageResolution?: string;
     /** 沧源的 gpt-image-2.5-x：这次生成用的产品线（flare / sunburst）。 */
     imageSeries?: string;
+    /** 沧源的 gemini-nano-banana-3：拆图最多层数，"0" 为不拆。 */
+    imageLayers?: string;
     count?: number;
     seconds?: string;
     vquality?: string;
