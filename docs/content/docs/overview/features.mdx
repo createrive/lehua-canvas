@@ -92,9 +92,9 @@ Base URL 如果已经以 `/v1`、`/api/v3` 或 `/api/plan/v3` 结尾，系统不
 
 不同渠道的同名模型按渠道区分：例如沧源和怪兽AI（`api.eaheng.com`）都提供 gpt-image-2.5 系列，下拉里分别带各自的渠道名，请求按所选渠道的规则发送。沧源的 `gemini-nano-banana-2.1` 和怪兽AI 的 gpt-image-2.5 系列用一个模型名覆盖 1K / 2K / 4K，清晰度在设置的「分辨率」里选；怪兽AI 带 `-high` / `-max` 后缀的和 `-flare` / `-sunburst` 还可以选 5 档画质，它的 `gpt-image-2.6-flare` / `-sunburst` 和对应的 2.5 规则相同。各模型参数的具体含义见站内使用指南。
 
-沧源的 `gpt-image-2-x`、`gpt-image-2.5-x`、`gpt-image-2.6-x` 是聚合模型：清晰度在「分辨率」里选，2.5-x、2.6-x 还要在「系列」里选 flare / sunburst，其余参数和对应的带档位模型相同。沧源的 `gemini-3-pro-image-preview`、`gemini-3.1-flash-image-preview` 和 `gemini-nano-banana-2.1` 规则相同。怪兽AI 的 Gemini 模型通过调用格式为 Gemini 的渠道接入，宽高比和分辨率随请求一起发出。
+沧源的 `gpt-image-2-x`、`gpt-image-2.5-x`、`gpt-image-2.6-x` 是聚合模型：清晰度在「分辨率」里选，2.5-x、2.6-x 还要在「系列」里选 flare / sunburst，其余参数和对应的带档位模型相同。沧源的 `gemini-3-pro-image-preview`、`gemini-3.1-flash-image-preview` 和 `gemini-nano-banana-2.1` 规则相同。沧源的 `gemini-nano-banana-3` 在此基础上分辨率多一档 8K，宽高比是「自动」加 14 种（含 8:1、1:8 等长条），可以选透明背景，还能开「拆图」：每层单独出一张图，最多 6 层，按实际交付层数计费，没交付的层生成完自动隐藏。怪兽AI 的 Gemini 模型通过调用格式为 Gemini 的渠道接入，宽高比和分辨率随请求一起发出。
 
-Midjourney 一次提交固定出 4 张，「生成次数」按提交次数计，宽高比是 Midjourney 自己的 15 种。沧源的 `midjourney-1k` / `2k` 和不带档位的 `midjourney` 有「速度」和「参考方式」，支持局部编辑，`midjourney` 还可以在「清晰度」里选标准或 HD；`mj2-midjourney` 只有比例和次数，提示词没写版本时默认 V8.2，最多 5 张参考图，不支持局部编辑。
+Midjourney 一次提交固定出 4 张，「生成次数」按提交次数计。沧源的 `midjourney-1k` / `2k` 宽高比是 Midjourney 自己的 15 种，有「速度」和「参考方式」，支持局部编辑；不带档位的 `midjourney` 的比例、版本、风格、排除项都按官方写法写在提示词末尾，设置里只有「速度」（Relax / Fast / Turbo），最多 4 张参考图，不支持局部编辑；`mj2-midjourney` 只有比例和次数，提示词没写版本时默认 V8.2，最多 5 张参考图，不支持局部编辑。
 
 模型下拉按家分组：配了不止一家的渠道时，顶部是一排标签（沧源显示 CY，怪兽AI 显示 eaheng，其他按渠道名称）。同一家的多条渠道合在一个标签里，同名模型只显示一条；点标签只是切换查看，点了模型才真正切换。
 
