@@ -361,7 +361,7 @@ export function isNanoBanana21Model(model: string) {
 }
 
 /**
- * 一个模型名同时管 1K / 2K / 4K 的（怪兽AI 的 gpt-image-2.5，沧源的 Gemini 图像模型、gpt-image-2-x / 2.5-x）
+ * 一个模型名同时管 1K / 2K / 4K 的（怪兽AI、龙虾的 gpt-image 系列，沧源的 Gemini 图像模型、gpt-image-2-x / 2.5-x）
  * 由面板的「分辨率」
  * 选档位，存在 config.imageResolution。
  */
@@ -514,24 +514,28 @@ export function isMj2Model(model: string) {
 const MJ2_MAX_REFERENCES = 5;
 
 /**
- * 怪兽AI（api.eaheng.com）。它的 gpt-image-2.5 系列和沧源的模型名一模一样，规则却不同：
- *  - 后缀 -high / -max 是画质档（实际档位以 quality 为准），不是分辨率；-flare / -sunburst 也按 quality 出图，
- *    只有不带任何后缀的 gpt-image-2.5 恒为 medium。
+ * 按 OpenAI 官方接口同步出图的渠道：怪兽AI（api.eaheng.com）和龙虾（api.longxiadev.store）。模型名和沧源一模一样，规则却不同：
  *  - 同一个模型名同时管 1K / 2K / 4K，档位由面板的「分辨率」选；宽高比按沧源 k 系列同一套预算换算成
- *    显式像素（4K 的 1:1 → 2880x2880、9:16 → 2160x3840，和对方实测的尺寸一致）。
+ *    显式像素（4K 的 1:1 → 2880x2880、9:16 → 2160x3840，和怪兽实测的尺寸一致）。龙虾的 gpt-image-2 就是沧源的
+ *    gpt-image-2-x，2.5 / 2.6 的 flare / sunburst 就是沧源 2.5-x / 2.6-x 选定了系列，所以没有「系列」。
+ *  - 怪兽的后缀 -high / -max 是画质档（实际档位以 quality 为准），不是分辨率；-flare / -sunburst 也按 quality 出图，
+ *    只有不带任何后缀的 gpt-image-2.5 恒为 medium。
  *  - 同步的 OpenAI 接口：文生图 JSON /images/generations，参考图和蒙版 multipart /images/edits。
+ *  - 龙虾不放行浏览器跨域，请求地址在 buildApiUrl 里换成本站 /api/relay 代发。
  * 同名模型只能靠渠道分开，所以认的是渠道 baseUrl，不是模型名；判断前要先用 `渠道id::模型名` 找回渠道。
  * 同一家的 Gemini 模型要单独建一个 Gemini 调用格式的渠道，走原生 generateContent，不算在这里。
  */
 const EAHENG_IMAGE_HOST = "eaheng.com";
+const SYNC_IMAGE_HOSTS = [EAHENG_IMAGE_HOST, "longxiadev.store"];
 
-function isEahengImageConfig(requestConfig: Pick<AiConfig, "baseUrl" | "apiFormat">) {
-    return requestConfig.apiFormat !== "gemini" && requestConfig.baseUrl.toLowerCase().includes(EAHENG_IMAGE_HOST);
+function isSyncImageConfig(requestConfig: Pick<AiConfig, "baseUrl" | "apiFormat">) {
+    const baseUrl = requestConfig.baseUrl.toLowerCase();
+    return requestConfig.apiFormat !== "gemini" && SYNC_IMAGE_HOSTS.some((host) => baseUrl.includes(host));
 }
 
 /** 面板、结果卡片用：手上只有完整配置和编码后的模型值。 */
-export function isEahengImageModel(config: AiConfig, model: string) {
-    return Boolean(model) && isEahengImageConfig(resolveModelChannel(config, model));
+export function isSyncImageModel(config: AiConfig, model: string) {
+    return Boolean(model) && isSyncImageConfig(resolveModelChannel(config, model));
 }
 
 /** 渠道调用格式是 Gemini 的生图模型：参数走 generationConfig.imageConfig，没有画质、背景。 */
@@ -544,20 +548,21 @@ export function supportsGeminiImageSize(model: string) {
     return /gemini-3|nano-banana/i.test(model);
 }
 
-/** 带 -high / -max 后缀的和 -flare / -sunburst 认 quality；不带后缀的 gpt-image-2.5 发了也是 medium。 */
-export function isEahengQualityModel(model: string) {
-    return /-(high|max|flare|sunburst)$/i.test(model.trim());
+/** 带 -high / -max 后缀的、-flare / -sunburst 和龙虾的 gpt-image-2 认 quality；不带后缀的 gpt-image-2.5 发了也是 medium。 */
+export function isSyncQualityModel(model: string) {
+    return /(^gpt-image-2|-(high|max|flare|sunburst))$/i.test(model.trim());
 }
 
-function eahengImageFields(requestConfig: AiConfig, ratio: string | undefined) {
+function syncImageFields(requestConfig: AiConfig, ratio: string | undefined) {
     const size = gptImageTierSize(ratio, selectedImageResolution(requestConfig));
     const background = gptImageBackground(requestConfig);
     return {
         ...(size ? { size } : {}),
-        ...(isEahengQualityModel(requestConfig.model) ? { quality: gptImageQuality(requestConfig) } : {}),
+        ...(isSyncQualityModel(requestConfig.model) ? { quality: gptImageQuality(requestConfig) } : {}),
         ...(background ? { background } : {}),
         output_format: IMAGE_OUTPUT_FORMAT,
-        response_format: "url",
+        // 怪兽的图床链接比 base64 快；龙虾按官方来，gpt-image 不认 response_format，一律回 base64。
+        ...(requestConfig.baseUrl.toLowerCase().includes(EAHENG_IMAGE_HOST) ? { response_format: "url" } : {}),
     };
 }
 
@@ -565,8 +570,8 @@ function eahengImageFields(requestConfig: AiConfig, ratio: string | undefined) {
  * 同步请求，没有任务 id，生成中刷新就拿不回来。也不自动重试：高档位要等两三分钟，连接断开时上游多半
  * 已经出图扣费，重发等于重复扣钱。本地不设超时，只等上游返回或断开。
  */
-async function postEahengImage(requestConfig: AiConfig, prompt: string, n: number, ratio: string | undefined, files: File[], maskFile?: File, options?: RequestOptions) {
-    const fields = { model: requestConfig.model, prompt: withSystemPrompt(requestConfig, prompt), n, ...eahengImageFields(requestConfig, ratio) };
+async function postSyncImage(requestConfig: AiConfig, prompt: string, n: number, ratio: string | undefined, files: File[], maskFile?: File, options?: RequestOptions) {
+    const fields = { model: requestConfig.model, prompt: withSystemPrompt(requestConfig, prompt), n, ...syncImageFields(requestConfig, ratio) };
     if (!files.length) {
         const response = await axios.post<ImageApiResponse>(aiApiUrl(requestConfig, "/images/generations"), fields, { headers: aiHeaders(requestConfig, "application/json"), signal: options?.signal });
         return parseImagePayload(response.data);
@@ -582,13 +587,13 @@ async function postEahengImage(requestConfig: AiConfig, prompt: string, n: numbe
 
 /**
  * Whether the model accepts a `background` parameter at all — only gpt-image-2 does (see
- * gptImageBackground), plus every gpt-image-2.5 on 怪兽AI. The result surfaces record the requested
+ * gptImageBackground), plus every model on 怪兽AI / 龙虾. The result surfaces record the requested
  * background to flag "transparent was asked for but no alpha channel came back"; without this test a
  * stale "transparent" left in the config would put that warning on every Midjourney / nano-banana
  * image, whose requests never carry the parameter in the first place.
  */
 export function supportsImageBackground(config: AiConfig, model = config.model) {
-    if (isEahengImageModel(config, model) || isNanoBanana3Model(model)) return true;
+    if (isSyncImageModel(config, model) || isNanoBanana3Model(model)) return true;
     const value = (model || "").toLowerCase();
     // The tier-less gpt-image-2.5 is the one SKU in the family without a background parameter; its
     // -1k/-2k/-4k siblings carry the full gpt-image-2 field set.
@@ -771,7 +776,7 @@ function gptImageQuality(config: AiConfig) {
  * model's own default in place. Only gpt-image-2 accepts the parameter — nano-banana rejects it.
  */
 function gptImageBackground(config: AiConfig) {
-    if (!isGptImage2Model(config) && !isEahengImageConfig(config) && !isNanoBanana3Model(config.model)) return undefined;
+    if (!isGptImage2Model(config) && !isSyncImageConfig(config) && !isNanoBanana3Model(config.model)) return undefined;
     const background = (config.imageBackground || "").trim().toLowerCase();
     return background === "transparent" || background === "opaque" ? background : undefined;
 }
@@ -1693,7 +1698,7 @@ export async function createGenerationTask(config: AiConfig, prompt: string, opt
         }
     }
     try {
-        if (isEahengImageConfig(requestConfig)) return { images: await postEahengImage(requestConfig, prompt, n, requestConfig.size, [], undefined, options) };
+        if (isSyncImageConfig(requestConfig)) return { images: await postSyncImage(requestConfig, prompt, n, requestConfig.size, [], undefined, options) };
         const midjourney = isMidjourneyImageModel(requestConfig) ? buildMidjourneyRequest(requestConfig, withSystemPrompt(requestConfig, prompt), false) : undefined;
         return await postImageTask(requestConfig, selectedModel, prompt, [], n, options, midjourney);
     } catch (error) {
@@ -1737,12 +1742,12 @@ export async function createEditTask(config: AiConfig, prompt: string, reference
         if (references.length > GEMINI_QUALITY_TIER_MAX_REFERENCES) throw new Error(`${requestConfig.model} 最多支持 ${GEMINI_QUALITY_TIER_MAX_REFERENCES} 张参考图，请减少参考图数量`);
     }
     try {
-        // 怪兽AI：OpenAI 原生的 multipart /edits。蒙版编辑的输出比例跟源图走，面板上的比例不管用。
-        if (isEahengImageConfig(requestConfig)) {
+        // 怪兽AI、龙虾：OpenAI 原生的 multipart /edits。蒙版编辑的输出比例跟源图走，面板上的比例不管用。
+        if (isSyncImageConfig(requestConfig)) {
             const maskEdit = mask && references[0] ? await prepareMaskEditFiles(await imageToDataUrl(references[0]), mask.dataUrl) : undefined;
             const files = maskEdit ? [maskEdit.image] : await Promise.all(references.map(async (image) => dataUrlToFile({ ...image, dataUrl: await compressReferenceImage(await imageToDataUrl(image)) })));
             const ratio = maskEdit ? await sourceImageRatio(references[0]) : requestConfig.size;
-            return { images: await postEahengImage(requestConfig, requestPrompt, n, ratio, files, maskEdit?.mask, options) };
+            return { images: await postSyncImage(requestConfig, requestPrompt, n, ratio, files, maskEdit?.mask, options) };
         }
         // Midjourney routes by reference role rather than by payload, and its masked edit is JSON on
         // /images/edits — not the multipart form the other families use — so it branches out here.

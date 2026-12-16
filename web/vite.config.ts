@@ -57,6 +57,12 @@ function cloudflarePagesFunctions(): Plugin {
 
 export default defineConfig({
     plugins: [react(), cloudflarePagesFunctions()],
+    // 龙虾不放行浏览器跨域，线上由 functions/api/relay 代发；本地没有 Pages Functions，由 dev server 直接转发。
+    server: {
+        proxy: {
+            "/api/relay/api.longxiadev.store": { target: "https://api.longxiadev.store", changeOrigin: true, rewrite: (path) => path.slice("/api/relay/api.longxiadev.store".length) },
+        },
+    },
     resolve: {
         alias: {
             "@": resolve(webDir, "src"),

@@ -7,13 +7,13 @@ import {
     IMAGE_RESOLUTIONS,
     IMAGE_SERIES,
     isBareMidjourneyModel,
-    isEahengImageModel,
-    isEahengQualityModel,
     isGeminiImageModel,
     isGeminiQualityTierModel,
     isGptImageAggregateModel,
     isMj2Model,
     isNanoBanana3Model,
+    isSyncImageModel,
+    isSyncQualityModel,
     NANO_BANANA_3_DEFAULT_LAYERS,
     NANO_BANANA_3_MAX_LAYERS,
     NANO_BANANA_3_RESOLUTIONS,
@@ -170,18 +170,18 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
     // presets. Its -1k / -2k / -4k siblings carry the full gpt-image-2 field set, so they keep the
     // quality, background and custom-ratio controls.
     //
-    // 怪兽AI 的 2.5 和沧源同名，但每个都按带档位处理（比例换算成像素、有背景、能自定义比例）。同一个
-    // 模型名同时管 1K / 2K / 4K，所以档位由下面的「分辨率」选；画质只给带 -high / -max 后缀的。
+    // 怪兽AI、龙虾的模型和沧源同名，但每个都按带档位处理（比例换算成像素、有背景、能自定义比例）。同一个
+    // 模型名同时管 1K / 2K / 4K，所以档位由下面的「分辨率」选；画质见 isSyncQualityModel。龙虾的系列写在模型名里，没有「系列」。
     // 这些都要先按渠道认出它，不能只看模型名。沧源的 Gemini 图像模型（2.1、3 Pro、3.1 Flash）也是
     // 一个名字管三档，同样用「分辨率」，但只有 10 种预设比例。Gemini 调用格式的渠道同样只有 10 种预设，Gemini 3 一代也用「分辨率」。
     // 沧源的聚合模型 gpt-image-2-x / 2.5-x / 2.6-x 就是带档位的 gpt-image-2 / 2.5，档位来自「分辨率」；2.5-x、2.6-x 另有
     // 「系列」选 flare / sunburst。沧源不带档位的 midjourney 只有「速度」（多一档 Turbo），比例等写在提示词里。
     // 沧源的 nano-banana-3 在 Gemini 那一族基础上多 4 种长条比例、8K、背景和「拆图」。
     const activeModel = modelOptionName(imageModel || "");
-    const isEaheng = isEahengImageModel(config, imageModel || "");
-    const isAggregate = !isEaheng && isGptImageAggregateModel(activeModel);
+    const isSync = isSyncImageModel(config, imageModel || "");
+    const isAggregate = !isSync && isGptImageAggregateModel(activeModel);
     const isTieredModel = /(1k|2k|4k)/i.test(activeModel) || isAggregate;
-    const isTierlessGptImage25 = !isEaheng && /gpt-image-2\.[56]/i.test(activeModel) && !isTieredModel;
+    const isTierlessGptImage25 = !isSync && /gpt-image-2\.[56]/i.test(activeModel) && !isTieredModel;
     const isGptImage = /gpt-image-2/i.test(activeModel) && !isTierlessGptImage25;
     const isMidjourney = /midjourney/i.test(activeModel);
     // mj2 沿用 MJ 的比例和「生成次数」，但没有速度档和参考方式。
@@ -189,7 +189,7 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
     const isBareMidjourney = isBareMidjourneyModel(activeModel);
     const isGeminiQualityTier = isGeminiQualityTierModel(activeModel);
     const isGemini = isGeminiImageModel(config, imageModel || "");
-    const isNanoBanana3 = !isEaheng && !isGemini && isNanoBanana3Model(activeModel);
+    const isNanoBanana3 = !isSync && !isGemini && isNanoBanana3Model(activeModel);
     const activeLayers = nanoBanana3Layers(config.imageLayers);
     const visibleAspectOptions = aspectOptionsForModel(isMidjourney, isNanoBanana3);
     const snapRatios = isMidjourney || isTierlessGptImage25 || isGeminiQualityTier || isGemini;
@@ -202,8 +202,8 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
     const activeBackground = normalizeBackgroundValue(config.imageBackground);
     // The quality knob belongs to the tiered gpt-image-2 / gpt-image-2.5 SKUs (the tier-less ones
     // have no such parameter) and to Midjourney, which uses a different pair of values entirely.
-    const showQuality = (isMidjourney && !isMj2) || (isEaheng ? isEahengQualityModel(activeModel) : isGptImage && isTieredModel);
-    const showResolution = isEaheng || isGeminiQualityTier || isAggregate || (isGemini && supportsGeminiImageSize(activeModel));
+    const showQuality = (isMidjourney && !isMj2) || (isSync ? isSyncQualityModel(activeModel) : isGptImage && isTieredModel);
+    const showResolution = isSync || isGeminiQualityTier || isAggregate || (isGemini && supportsGeminiImageSize(activeModel));
     const activeSeries = selectedImageSeries(config);
     const resolutionOptions = isNanoBanana3 ? NANO_BANANA_3_RESOLUTIONS : IMAGE_RESOLUTIONS;
     const activeResolution = selectedImageResolution(config, resolutionOptions);

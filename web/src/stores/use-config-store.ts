@@ -457,7 +457,8 @@ export function buildApiUrl(baseUrl: string, path: string) {
     normalizedBaseUrl = normalizeArkPlanBaseUrl(normalizedBaseUrl);
     const lowerBaseUrl = normalizedBaseUrl.toLowerCase();
     const apiBaseUrl = lowerBaseUrl.endsWith("/v1") || lowerBaseUrl.endsWith("/api/v3") || lowerBaseUrl.endsWith("/api/plan/v3") ? normalizedBaseUrl : `${normalizedBaseUrl}/v1`;
-    return `${apiBaseUrl}${path}`;
+    // 龙虾不放行浏览器跨域，改走本站代发（functions/api/relay，本地 dev 由 vite.config.ts 的 proxy 转发）。
+    return `${apiBaseUrl}${path}`.replace(/^https?:\/\/(api\.longxiadev\.store)\//i, "/api/relay/$1/");
 }
 
 function normalizeArkPlanBaseUrl(baseUrl: string) {

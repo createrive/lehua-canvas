@@ -113,6 +113,7 @@ function emptyModelLabel(config: AiConfig, capability?: ModelCapability) {
 const KNOWN_PROVIDERS = [
     { host: "cangyuansuanli.cn", label: "CY" },
     { host: "eaheng.com", label: "eaheng" },
+    { host: "longxiadev.store", label: "LX" },
 ];
 
 /**
