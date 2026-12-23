@@ -80,7 +80,7 @@ type GenerationLog = {
     demo?: boolean;
 };
 
-type GenerationLogConfig = Pick<AiConfig, "model" | "imageModel" | "quality" | "imageBackground" | "imageReference" | "imageResolution" | "imageSeries" | "imageLayers" | "size" | "count">;
+type GenerationLogConfig = Pick<AiConfig, "model" | "imageModel" | "quality" | "imageBackground" | "imageVersion" | "imageResolution" | "imageLayers" | "size" | "count">;
 
 type UpdateAiConfig = <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
 
@@ -145,8 +145,8 @@ export default function ImagePage() {
     const model = effectiveConfig.imageModel || effectiveConfig.model;
     const canGenerate = Boolean(prompt.trim());
     const generationCount = Math.max(1, Math.min(10, Number(config.count) || 1));
-    // Midjourney counts submissions, and each one fills four slots (a layered nano-banana-3 one per layer, plus one); every other model counts images.
-    const resultSlotCount = imageResultSlotCount(generationCount, model, effectiveConfig.imageLayers);
+    // Midjourney counts submissions, and each one fills four slots (V9's 4K just one; a layered nano-banana-3 one per layer, plus one); every other model counts images.
+    const resultSlotCount = imageResultSlotCount(generationCount, { ...effectiveConfig, model }, prompt);
 
     useEffect(() => {
         if (!running || !startedAt) return;
@@ -261,7 +261,7 @@ export default function ImagePage() {
         const batchStartedAt = performance.now();
         setStartedAt(batchStartedAt);
 
-        const batches = imageRequestBatches(resultSlotCount, model, snapshot.config.imageLayers);
+        const batches = imageRequestBatches(resultSlotCount, snapshot.config, snapshot.text);
         const created = await Promise.allSettled(
             batches.map(() => (snapshot.references.length ? createEditTask(snapshot.config, snapshot.text, snapshot.references) : createGenerationTask(snapshot.config, snapshot.text))),
         );
@@ -561,9 +561,8 @@ export default function ImagePage() {
         if (log.config.imageModel || log.model) updateConfig("imageModel", log.config.imageModel || log.model);
         if (log.config.quality) updateConfig("quality", log.config.quality);
         if (log.config.imageBackground) updateConfig("imageBackground", log.config.imageBackground);
-        if (log.config.imageReference) updateConfig("imageReference", log.config.imageReference);
+        if (log.config.imageVersion) updateConfig("imageVersion", log.config.imageVersion);
         if (log.config.imageResolution) updateConfig("imageResolution", log.config.imageResolution);
-        if (log.config.imageSeries) updateConfig("imageSeries", log.config.imageSeries);
         if (log.config.imageLayers) updateConfig("imageLayers", log.config.imageLayers);
         if (log.config.size) updateConfig("size", log.config.size);
         if (log.config.count) updateConfig("count", log.config.count);
@@ -741,7 +740,7 @@ export default function ImagePage() {
                             </div>
 
                             <div className="hidden gap-4 sm:grid sm:grid-cols-2">
-                                <GenerationSettings config={effectiveConfig} model={model} updateConfig={updateConfig} openConfigDialog={openConfigDialog} hasReferences={references.length > 0} />
+                                <GenerationSettings config={effectiveConfig} model={model} updateConfig={updateConfig} openConfigDialog={openConfigDialog} />
                             </div>
                         </div>
 
@@ -812,7 +811,7 @@ export default function ImagePage() {
             </Drawer>
             <Drawer title="参数" placement="bottom" size="82vh" open={settingsOpen} onClose={() => setSettingsOpen(false)}>
                 <div className="grid grid-cols-2 gap-3 pb-4">
-                    <GenerationSettings config={effectiveConfig} model={model} updateConfig={updateConfig} openConfigDialog={openConfigDialog} hasReferences={references.length > 0} />
+                    <GenerationSettings config={effectiveConfig} model={model} updateConfig={updateConfig} openConfigDialog={openConfigDialog} />
                 </div>
             </Drawer>
             <PromptSelectDialog open={promptDialogOpen} onOpenChange={setPromptDialogOpen} onSelect={setPrompt} />
@@ -825,7 +824,7 @@ export default function ImagePage() {
     );
 }
 
-function GenerationSettings({ config, model, updateConfig, openConfigDialog, hasReferences }: { config: AiConfig; model: string; updateConfig: UpdateAiConfig; openConfigDialog: (shouldPromptContinue?: boolean) => void; hasReferences: boolean }) {
+function GenerationSettings({ config, model, updateConfig, openConfigDialog }: { config: AiConfig; model: string; updateConfig: UpdateAiConfig; openConfigDialog: (shouldPromptContinue?: boolean) => void }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
 
     return (
@@ -835,7 +834,7 @@ function GenerationSettings({ config, model, updateConfig, openConfigDialog, has
                 <ModelPicker config={config} value={model} onChange={(value) => updateConfig("imageModel", value)} capability="image" fullWidth onMissingConfig={() => openConfigDialog(false)} />
             </label>
             <div className="col-span-2">
-                <ImageSettingsPanel config={config} imageModel={model} onConfigChange={(key, value) => updateConfig(key, value)} theme={theme} showTitle={false} className="space-y-4" maxCount={10} hasReferences={hasReferences} />
+                <ImageSettingsPanel config={config} imageModel={model} onConfigChange={(key, value) => updateConfig(key, value)} theme={theme} showTitle={false} className="space-y-4" maxCount={10} />
             </div>
         </>
     );
@@ -1205,9 +1204,8 @@ function normalizeLogConfig(log: Partial<GenerationLog>): GenerationLogConfig {
         imageModel: log.config?.imageModel || log.model || "",
         quality: log.config?.quality || log.quality || "",
         imageBackground: log.config?.imageBackground || "",
-        imageReference: log.config?.imageReference || "",
+        imageVersion: log.config?.imageVersion || "",
         imageResolution: log.config?.imageResolution || "",
-        imageSeries: log.config?.imageSeries || "",
         imageLayers: log.config?.imageLayers || "",
         size: log.config?.size || log.size || "",
         count: log.config?.count || String(log.imageCount || log.successCount || 1),
@@ -1262,9 +1260,8 @@ function buildLog({
         imageModel: config.imageModel,
         quality: config.quality,
         imageBackground: config.imageBackground,
-        imageReference: config.imageReference,
+        imageVersion: config.imageVersion,
         imageResolution: config.imageResolution,
-        imageSeries: config.imageSeries,
         imageLayers: config.imageLayers,
         size: config.size,
         count: config.count,

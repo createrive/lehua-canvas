@@ -4,22 +4,22 @@ import { ConfigProvider } from "antd";
 import { type CanvasTheme } from "@/lib/canvas-theme";
 import {
     countsImageSubmissions,
+    gptImageQualities,
     IMAGE_RESOLUTIONS,
-    IMAGE_SERIES,
-    isBareMidjourneyModel,
     isGeminiImageModel,
     isGeminiQualityTierModel,
-    isGptImageAggregateModel,
-    isMj2Model,
+    isMidjourneyModel,
     isNanoBanana3Model,
     isSyncImageModel,
     isSyncQualityModel,
+    MIDJOURNEY_VERSIONS,
+    midjourneyResolutions,
+    midjourneyVersion,
     NANO_BANANA_3_DEFAULT_LAYERS,
     NANO_BANANA_3_MAX_LAYERS,
     NANO_BANANA_3_RESOLUTIONS,
     nanoBanana3Layers,
     selectedImageResolution,
-    selectedImageSeries,
     supportsGeminiImageSize,
 } from "@/services/api/image";
 import { modelOptionName, type AiConfig } from "@/stores/use-config-store";
@@ -37,26 +37,8 @@ const aspectOptions = [
     { value: "4:5", label: "4:5", width: 1024, height: 1280, icon: "portrait" },
 ];
 
-// Midjourney publishes its own ratio ladder, portrait through landscape. It has six ratios none of
-// the other families offer, and notably does NOT include 21:9, so it gets a list of its own rather
-// than a filter over the shared presets.
-const midjourneyAspectOptions = [
-    { value: "1:2", label: "1:2", width: 720, height: 1440, icon: "portrait" },
-    { value: "6:11", label: "6:11", width: 768, height: 1408, icon: "portrait" },
-    { value: "9:16", label: "9:16", width: 1024, height: 1824, icon: "portrait" },
-    { value: "2:3", label: "2:3", width: 1024, height: 1536, icon: "portrait" },
-    { value: "3:4", label: "3:4", width: 1024, height: 1360, icon: "portrait" },
-    { value: "4:5", label: "4:5", width: 1024, height: 1280, icon: "portrait" },
-    { value: "5:6", label: "5:6", width: 1120, height: 1344, icon: "portrait" },
-    { value: "1:1", label: "1:1", width: 1024, height: 1024, icon: "square" },
-    { value: "6:5", label: "6:5", width: 1344, height: 1120, icon: "landscape" },
-    { value: "5:4", label: "5:4", width: 1280, height: 1024, icon: "landscape" },
-    { value: "4:3", label: "4:3", width: 1360, height: 1024, icon: "landscape" },
-    { value: "3:2", label: "3:2", width: 1536, height: 1024, icon: "landscape" },
-    { value: "16:9", label: "16:9", width: 1824, height: 1024, icon: "landscape" },
-    { value: "11:6", label: "11:6", width: 1408, height: 768, icon: "landscape" },
-    { value: "2:1", label: "2:1", width: 1440, height: 720, icon: "landscape" },
-];
+// Midjourney：auto（按 auto 发，由模型定）+ 共享的 10 种。
+const midjourneyAspectOptions = [{ value: "auto", label: "自动", width: 1, height: 1, icon: "auto" }, ...aspectOptions];
 const sharedAspectOptions = aspectOptions;
 
 // nano-banana-3：auto（不发 size，模型自选）+ 14 种，比共享预设多 4 种长条，按竖到横排。
@@ -82,30 +64,13 @@ function aspectOptionsForModel(isMidjourney: boolean, isNanoBanana3: boolean) {
     return isMidjourney ? midjourneyAspectOptions : isNanoBanana3 ? nanoBanana3AspectOptions : sharedAspectOptions;
 }
 
-// gpt-image-2 的带档位 SKU（-1k / -2k / -4k）现在有五档细节画质，与分辨率档位无关。
+// gpt-image 的细节画质，和分辨率无关。每个模型有哪几档见 gptImageQualities。
 const qualityOptions = [
     { value: "low", label: "低" },
     { value: "medium", label: "中" },
     { value: "high", label: "高" },
     { value: "xhigh", label: "超高" },
     { value: "max", label: "极高" },
-];
-
-// Midjourney has no quality field at all — the model page forbids sending one. What it has is a
-// speed gear, and it is also the price gear: relax is the cheaper default, fast costs more.
-const midjourneySpeedOptions = [
-    { value: "relax", label: "Relax 较慢" },
-    { value: "fast", label: "Fast 较快" },
-];
-// 不带档位的 midjourney 多一档 Turbo。
-const bareMidjourneySpeedOptions = [...midjourneySpeedOptions, { value: "turbo", label: "Turbo 最快" }];
-
-// What Midjourney should do with the reference images. Only shown once there are some.
-const midjourneyReferenceOptions = [
-    { value: "image", label: "画面素材" },
-    { value: "style", label: "只借风格" },
-    { value: "edit", label: "改已有物体" },
-    { value: "moodboard", label: "风格板" },
 ];
 
 const backgroundOptions = [
@@ -133,87 +98,62 @@ function normalizeBackgroundValue(background: string) {
     return value === "opaque" || value === "transparent" ? value : "auto";
 }
 
-function normalizeQualityValue(quality: string, isMidjourney: boolean, allowTurbo: boolean) {
+// A value the current model doesn't list (an xhigh on gpt-image-2) falls back to the default.
+function normalizeQualityValue(quality: string, options: typeof qualityOptions) {
     const value = (quality || "").trim().toLowerCase();
-    // Midjourney stores its speed gear in this same slot, so anything that isn't "fast" — including
-    // the standard/raw gears it used to hold — means relax.
-    if (isMidjourney) return value === "fast" || (allowTurbo && value === "turbo") ? value : "relax";
-    return qualityOptions.some((item) => item.value === value) ? value : "high";
-}
-
-function normalizeReferenceValue(reference: string) {
-    const value = (reference || "").trim().toLowerCase();
-    return midjourneyReferenceOptions.some((item) => item.value === value) ? value : "image";
+    return options.some((item) => item.value === value) ? value : "high";
 }
 
 type ImageSettingsPanelProps = {
     config: AiConfig;
-    onConfigChange: (key: "quality" | "size" | "count" | "imageBackground" | "imageReference" | "imageResolution" | "imageSeries" | "imageLayers", value: string) => void;
+    onConfigChange: (key: "quality" | "size" | "count" | "imageBackground" | "imageVersion" | "imageResolution" | "imageLayers", value: string) => void;
     theme: CanvasTheme;
     showTitle?: boolean;
     className?: string;
     maxCount?: number;
     quickCount?: number;
     imageModel?: string;
-    /** Midjourney's reference-role picker only means something once references exist. */
-    hasReferences?: boolean;
 };
 
-export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = true, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5", maxCount = 15, quickCount = 10, imageModel, hasReferences = false }: ImageSettingsPanelProps) {
+export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = true, className = "w-[320px] space-y-4 rounded-2xl px-1 py-0.5", maxCount = 15, quickCount = 10, imageModel }: ImageSettingsPanelProps) {
     const count = Math.max(1, Math.min(maxCount, Math.floor(Math.abs(Number(config.count)) || 1)));
     const activeSize = config.size || "auto";
-    // Only gpt-image-2 accepts arbitrary aspect ratios and a background mode; gpt-image-2.5,
-    // nano-banana and Midjourney are limited to fixed whitelists. Each call site passes the current
-    // image model (canvas uses config.model, the image page uses config.imageModel), so strip the
-    // channel prefix. Only the TIER-LESS gpt-image-2.5 is carved out of the gpt-image-2 test: its
-    // model page lists neither background nor quality, and its ten ratios are exactly the shared
-    // presets. Its -1k / -2k / -4k siblings carry the full gpt-image-2 field set, so they keep the
-    // quality, background and custom-ratio controls.
+    // Each call site passes the current image model (canvas uses config.model, the image page uses
+    // config.imageModel), so strip the channel prefix.
     //
-    // 怪兽AI、龙虾的模型和沧源同名，但每个都按带档位处理（比例换算成像素、有背景、能自定义比例）。同一个
-    // 模型名同时管 1K / 2K / 4K，所以档位由下面的「分辨率」选；画质见 isSyncQualityModel。龙虾的系列写在模型名里，没有「系列」。
-    // 这些都要先按渠道认出它，不能只看模型名。沧源的 Gemini 图像模型（2.1、3 Pro、3.1 Flash）也是
-    // 一个名字管三档，同样用「分辨率」，但只有 10 种预设比例。Gemini 调用格式的渠道同样只有 10 种预设，Gemini 3 一代也用「分辨率」。
-    // 沧源的聚合模型 gpt-image-2-x / 2.5-x / 2.6-x 就是带档位的 gpt-image-2 / 2.5，档位来自「分辨率」；2.5-x、2.6-x 另有
-    // 「系列」选 flare / sunburst。沧源不带档位的 midjourney 只有「速度」（多一档 Turbo），比例等写在提示词里。
-    // 沧源的 nano-banana-3 在 Gemini 那一族基础上多 4 种长条比例、8K、背景和「拆图」。
+    // gpt-image（2、2.5 / 2.6 的 flare / sunburst）一个模型名同时管 1K / 2K / 4K：比例可以自定义，和「分辨率」一起
+    // 换算成像素，另有画质和背景。沧源、怪兽AI、龙虾的模型同名，画质档数不同（见 gptImageQualities 和
+    // isSyncQualityModel），要先按渠道认出来，不能只看模型名。
+    // 沧源的 Gemini 图像模型（2.1、3 Pro、3.1 Flash）也用「分辨率」，但只有 10 种预设比例；Gemini 调用格式的渠道
+    // 同样只有 10 种预设，Gemini 3 一代也用「分辨率」。nano-banana-3 再多 4 种长条比例、8K、背景和「拆图」。
+    // Midjourney 有「版本」「宽高比」「分辨率」（可选档位跟着版本变），其余参数写在提示词里。
     const activeModel = modelOptionName(imageModel || "");
     const isSync = isSyncImageModel(config, imageModel || "");
-    const isAggregate = !isSync && isGptImageAggregateModel(activeModel);
-    const isTieredModel = /(1k|2k|4k)/i.test(activeModel) || isAggregate;
-    const isTierlessGptImage25 = !isSync && /gpt-image-2\.[56]/i.test(activeModel) && !isTieredModel;
-    const isGptImage = /gpt-image-2/i.test(activeModel) && !isTierlessGptImage25;
-    const isMidjourney = /midjourney/i.test(activeModel);
-    // mj2 沿用 MJ 的比例和「生成次数」，但没有速度档和参考方式。
-    const isMj2 = isMj2Model(activeModel);
-    const isBareMidjourney = isBareMidjourneyModel(activeModel);
+    const isGptImage = /gpt-image-2/i.test(activeModel);
+    const isMidjourney = isMidjourneyModel(activeModel);
+    const activeVersion = midjourneyVersion(config);
     const isGeminiQualityTier = isGeminiQualityTierModel(activeModel);
     const isGemini = isGeminiImageModel(config, imageModel || "");
     const isNanoBanana3 = !isSync && !isGemini && isNanoBanana3Model(activeModel);
     const activeLayers = nanoBanana3Layers(config.imageLayers);
     const visibleAspectOptions = aspectOptionsForModel(isMidjourney, isNanoBanana3);
-    const snapRatios = isMidjourney || isTierlessGptImage25 || isGeminiQualityTier || isGemini;
-    const normalizedSize = normalizeAspectValue(activeSize, visibleAspectOptions, snapRatios);
-    // Only gpt-image-2 exposes the custom-ratio input, so a stray custom ratio left in the config must
+    const snapRatios = isMidjourney || isGeminiQualityTier || isGemini;
+    // 沧源的 gpt-image 没有「自动」，没选比例时请求按 1:1 发，面板也跟着选中 1:1。
+    const normalizedSize = isGptImage && !isSync && activeSize === "auto" ? "1:1" : normalizeAspectValue(activeSize, visibleAspectOptions, snapRatios);
+    // Only gpt-image exposes the custom-ratio input, so a stray custom ratio left in the config must
     // not blank out the preset row for the whitelist models — it is snapped to the nearest preset.
     const customActive = isGptImage && isCustomRatio(activeSize);
     const selectedAspect = customActive ? undefined : visibleAspectOptions.find((item) => item.value === normalizedSize);
-    const activeQuality = normalizeQualityValue(config.quality, isMidjourney, isBareMidjourney);
+    const activeQualityOptions = qualityOptions.filter((item) => gptImageQualities(activeModel, isSync).includes(item.value));
+    const activeQuality = normalizeQualityValue(config.quality, activeQualityOptions);
     const activeBackground = normalizeBackgroundValue(config.imageBackground);
-    // The quality knob belongs to the tiered gpt-image-2 / gpt-image-2.5 SKUs (the tier-less ones
-    // have no such parameter) and to Midjourney, which uses a different pair of values entirely.
-    const showQuality = (isMidjourney && !isMj2) || (isSync ? isSyncQualityModel(activeModel) : isGptImage && isTieredModel);
-    const showResolution = isSync || isGeminiQualityTier || isAggregate || (isGemini && supportsGeminiImageSize(activeModel));
-    const activeSeries = selectedImageSeries(config);
-    const resolutionOptions = isNanoBanana3 ? NANO_BANANA_3_RESOLUTIONS : IMAGE_RESOLUTIONS;
+    const showQuality = isSync ? isSyncQualityModel(activeModel) : isGptImage;
+    const resolutionOptions = isMidjourney ? midjourneyResolutions(activeVersion) : isNanoBanana3 ? NANO_BANANA_3_RESOLUTIONS : IMAGE_RESOLUTIONS;
+    const showResolution = isMidjourney ? resolutionOptions.length > 0 : isSync || isGptImage || isGeminiQualityTier || (isGemini && supportsGeminiImageSize(activeModel));
     const activeResolution = selectedImageResolution(config, resolutionOptions);
-    const activeQualityOptions = isBareMidjourney ? bareMidjourneySpeedOptions : isMidjourney ? midjourneySpeedOptions : qualityOptions;
-    const qualityLabel = isMidjourney ? "速度" : "画质";
-    const activeReference = normalizeReferenceValue(config.imageReference);
-    const showReference = isMidjourney && !isMj2 && !isBareMidjourney && hasReferences;
-    // Midjourney can't render fewer than 4 images per submission (and a layered nano-banana-3 returns
-    // one image per layer), so the counter measures submissions rather than images.
-    const countsSubmissions = isMidjourney || (isNanoBanana3 && countsImageSubmissions(activeModel, config.imageLayers));
+    // Midjourney renders 4 images per submission (one for V9's 4K) and a layered nano-banana-3 returns one
+    // image per layer, so the counter measures submissions rather than images.
+    const countsSubmissions = (isMidjourney || isNanoBanana3) && countsImageSubmissions({ ...config, model: activeModel });
     const countLabel = countsSubmissions ? "生成次数" : "生成张数";
     const countUnit = countsSubmissions ? "次" : "张";
     const [customOpen, setCustomOpen] = useState(customActive);
@@ -252,8 +192,22 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                 }}
             >
                 {showTitle ? <div className="text-lg font-semibold">图像设置</div> : null}
-                {/* 不带档位的 midjourney 的比例写在提示词里（--ar），不显示宽高比。 */}
-                <div className={isBareMidjourney ? "hidden" : "space-y-2.5"}>
+                {isMidjourney ? (
+                    <div className="space-y-2.5">
+                        <SettingTitle color={theme.node.muted}>版本</SettingTitle>
+                        <div className="grid grid-cols-3 gap-2.5">
+                            {MIDJOURNEY_VERSIONS.map((item) => (
+                                <OptionPill key={item} selected={activeVersion === item} theme={theme} onClick={() => onConfigChange("imageVersion", item)}>
+                                    V{item}
+                                </OptionPill>
+                            ))}
+                        </div>
+                        <div className="px-1 text-xs" style={{ color: theme.node.muted }}>
+                            --s、--c、--sref 等其他参数写在提示词末尾；提示词里写了 --v、--ar、--hd 时，以提示词为准
+                        </div>
+                    </div>
+                ) : null}
+                <div className="space-y-2.5">
                     <SettingTitle color={theme.node.muted}>宽高比</SettingTitle>
                     <div className="grid grid-cols-4 gap-2.5">
                         {visibleAspectOptions.map((item) => (
@@ -309,25 +263,10 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                         </div>
                     ) : null}
                 </div>
-                {isAggregate && /gpt-image-2\.[56]/i.test(activeModel) ? (
-                    <div className="space-y-2.5">
-                        <SettingTitle color={theme.node.muted}>系列</SettingTitle>
-                        <div className="grid grid-cols-2 gap-2.5">
-                            {IMAGE_SERIES.map((item) => (
-                                <OptionPill key={item} selected={activeSeries === item} theme={theme} onClick={() => onConfigChange("imageSeries", item)}>
-                                    {item}
-                                </OptionPill>
-                            ))}
-                        </div>
-                        <div className="px-1 text-xs" style={{ color: theme.node.muted }}>
-                            {activeSeries === "flare" ? "出图更快" : "细节更精细"}
-                        </div>
-                    </div>
-                ) : null}
                 {showResolution ? (
                     <div className="space-y-2.5">
                         <SettingTitle color={theme.node.muted}>分辨率</SettingTitle>
-                        <div className={`grid gap-2.5 ${resolutionOptions.length > 3 ? "grid-cols-4" : "grid-cols-3"}`}>
+                        <div className={`grid gap-2.5 ${resolutionOptions.length > 3 ? "grid-cols-4" : resolutionOptions.length > 2 ? "grid-cols-3" : "grid-cols-2"}`}>
                             {resolutionOptions.map((item) => (
                                 <OptionPill key={item} selected={activeResolution === item} theme={theme} onClick={() => onConfigChange("imageResolution", item)}>
                                     {item}
@@ -338,34 +277,13 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                 ) : null}
                 {showQuality ? (
                     <div className="space-y-2.5">
-                        <SettingTitle color={theme.node.muted}>{qualityLabel}</SettingTitle>
-                        <div className={`grid gap-2.5 ${isBareMidjourney ? "grid-cols-3" : isMidjourney ? "grid-cols-2" : "grid-cols-5"}`}>
+                        <SettingTitle color={theme.node.muted}>画质</SettingTitle>
+                        <div className={`grid gap-2.5 ${activeQualityOptions.length > 3 ? "grid-cols-5" : "grid-cols-3"}`}>
                             {activeQualityOptions.map((item) => (
                                 <OptionPill key={item.value} selected={activeQuality === item.value} theme={theme} onClick={() => onConfigChange("quality", item.value)}>
                                     {item.label}
                                 </OptionPill>
                             ))}
-                        </div>
-                    </div>
-                ) : null}
-                {showReference ? (
-                    <div className="space-y-2.5">
-                        <SettingTitle color={theme.node.muted}>参考方式</SettingTitle>
-                        <div className="grid grid-cols-2 gap-2.5">
-                            {midjourneyReferenceOptions.map((item) => (
-                                <OptionPill key={item.value} selected={activeReference === item.value} theme={theme} onClick={() => onConfigChange("imageReference", item.value)}>
-                                    {item.label}
-                                </OptionPill>
-                            ))}
-                        </div>
-                        <div className="px-1 text-xs" style={{ color: theme.node.muted }}>
-                            {activeReference === "style"
-                                ? "只借配色、笔触和光影，不搬原图里的物体，提示词要另写画面内容"
-                                : activeReference === "edit"
-                                  ? "把参考图当作要修改的对象，尽量保住物体，按提示词改颜色、季节、背景"
-                                  : activeReference === "moodboard"
-                                    ? "用这批图现场建一块风格板再出图"
-                                    : "把参考图当画面素材，构图和物体会被拆解重组进新图"}
                         </div>
                     </div>
                 ) : null}
@@ -424,7 +342,7 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                     </div>
                     {isMidjourney ? (
                         <div className="px-1 text-xs" style={{ color: theme.node.muted }}>
-                            Midjourney 一次提交固定渲染 4 张，每 4 张合并为一次提交计费
+                            {countsSubmissions ? "一次生成固定出 4 张，按一次计费" : "V9 的 4K 每次只出 1 张，按张计费"}
                         </div>
                     ) : null}
                 </div>
@@ -502,7 +420,7 @@ function SettingTitle({ children, color }: { children: string; color: string }) 
     );
 }
 // `snapRatios` mirrors what the request layer does for the whitelist models: a ratio they don't
-// accept (5:4 for Midjourney, a leftover 7:3 custom) is snapped to the nearest preset, so the
+// accept (a leftover 7:3 custom) is snapped to the nearest preset, so the
 // highlighted tile matches the ratio actually sent. Off by default — the other families keep custom
 // ratios verbatim, which is what imageSizeLabel renders on a node.
 function normalizeAspectValue(size: string, options: typeof aspectOptions = sharedAspectOptions, snapRatios = false) {

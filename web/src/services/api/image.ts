@@ -89,7 +89,8 @@ type GeminiPayload = {
 };
 type GeminiStreamState = { buffer: string; text: string; toolCalls: ResponseToolCall[]; error?: string };
 type RequestOptions = { signal?: AbortSignal };
-export type ImageTaskKind = "generations" | "edits";
+/** 任务在 /images/{kind}/{id} 查：沧源的 Midjourney 用 tasks，其余跟着创建时的端点。 */
+export type ImageTaskKind = "generations" | "edits" | "tasks";
 export type GeneratedImageItem = { id: string; dataUrl: string };
 
 /**
@@ -245,91 +246,56 @@ function shouldUseAsyncImageTask(config: AiConfig) {
 }
 
 function resolveImageQualityForRequest(config: AiConfig, quality: string | undefined) {
-    // Firefly and Midjourney both build their own quality field; the generic low/medium/high value
-    // would be rejected by Midjourney (standard|raw) and ignored by Firefly.
+    // Firefly builds its own quality field, and Midjourney has none at all.
     if (isFireflyImageModel(config) || isMidjourneyImageModel(config)) return undefined;
     return quality;
 }
 
-function asyncRequestSize(config: AiConfig, quality: string | undefined, hasMask = false) {
-    if (isMidjourneyImageModel(config)) {
-        return midjourneyRequestSize(config.size);
-    }
-    // Tier-less gpt-image-2.5: one of the ten ratios its model page lists, and none at all for a
-    // masked edit — the mask is pixel-aligned to the source, so the source defines the canvas and
-    // snapping its real ratio onto the list would recompose the picture. (The tiered SKUs take the
-    // gpt-image-2 path below, which converts the ratio to pixels inside the tier budget.)
-    // The quality-tier Gemini models (nano-banana-2.1, 3-pro, 3.1-flash) list exactly the same ten
-    // ratios (and take no mask at all). nano-banana-3 adds four long strips.
+function asyncRequestSize(config: AiConfig, quality: string | undefined) {
+    // Midjourney and the Gemini image models only take a ratio from the shared list; nano-banana-3 adds four long strips.
     if (isNanoBanana3Model(config.model)) return snapRequestRatio(config.size, NANO_BANANA_3_RATIO_OPTIONS);
-    if (isTierlessGptImage25Model(config) || isGeminiQualityTierModel(config.model)) {
-        return hasMask ? undefined : snapRequestRatio(config.size, GPT_IMAGE_25_RATIO_OPTIONS);
-    }
-    if (isFireflyImageModel(config)) {
-        return normalizeModelRatioSize(config.size);
-    }
+    if (isMidjourneyImageModel(config) || isGeminiQualityTierModel(config.model)) return snapRequestRatio(config.size, GEMINI_RATIO_OPTIONS);
+    // gpt-image: still a ratio here, imageGenerationModelFields turns it into pixels.
+    if (isGptImageModel(config)) return normalizeModelRatioSize(config.size);
     return resolveRequestSize(quality, config.size);
 }
 
-function isGptImage24kModel(config: AiConfig) {
-    return imageResolutionTier(config) === "4K";
-}
-
 /**
- * The full gpt-image-2 contract: quality / background / output_format, an explicit pixel `size`
- * within the tier's budget, and response_format=url (its 2K tier crashes without it). Other Firefly
- * families (nano-banana-*) don't support response_format.
- *
- * The TIERED gpt-image-2.5 SKUs (`-flare-1k/-2k/-4k`, `-sunburst-1k/-2k/-4k`) are identical to it
- * apart from the name, so they belong here too — the split is the tier suffix, never flare vs
- * sunburst. Only the tier-less gpt-image-2.5 stands apart, with its own lean contract, and the plain
- * "gpt-image-2" substring would otherwise swallow it.
+ * gpt-image-2、gpt-image-2.5 / 2.6 的 flare / sunburst。一个模型名同时管 1K / 2K / 4K：面板的「分辨率」和宽高比
+ * 换算成显式像素 `size`，另发 quality / background / output_format。没有 tier、series 字段，模型名原样发。
  */
-function isGptImage2Model(config: AiConfig) {
-    const model = (config.model || config.imageModel || "").toLowerCase();
-    return model.includes("gpt-image-2") && !isTierlessGptImage25Model(config);
+function isGptImageModel(config: AiConfig) {
+    return (config.model || config.imageModel || "").toLowerCase().includes("gpt-image-2");
 }
 
-/** Any gpt-image-2.5 SKU (`-flare` / `-sunburst`, identical apart from the name), tiered or not. 2.6 的规则和 2.5 完全相同，一并算在这里。 */
+/** gpt-image-2.5 / 2.6，比 gpt-image-2 多两条限制：参考图最多 9 张、轮询间隔 5 秒。 */
 function isGptImage25Model(config: AiConfig) {
     return /gpt-image-2\.[56]/i.test(config.model || config.imageModel || "");
 }
+const GPT_IMAGE_25_MAX_REFERENCES = 9;
 
-/**
- * The tier-less gpt-image-2.5. The leanest field set in the family: model / prompt / n / size /
- * response_format / async, plus `images[]` and `mask` on an edit. `size` carries an aspect ratio
- * from its own list and must never be converted to pixels; there is no quality, background or
- * output_format knob at all. Its tiered siblings have all of those — they are plain gpt-image-2.
- */
-function isTierlessGptImage25Model(config: AiConfig) {
-    return isGptImage25Model(config) && !imageResolutionTier(config);
-}
-
-// gpt-image-2.5's ratios (gemini-nano-banana-2.1's and the Gemini-format channels' too): the shared
-// presets plus 21:9. "auto" is expressed by sending no size.
-const GPT_IMAGE_25_RATIO_OPTIONS = [...IMAGE_RATIO_OPTIONS, { value: "21:9", width: 21, height: 9 }];
+// The Gemini image models' ratios (Gemini-format channels included): the shared presets plus 21:9.
+// "auto" is expressed by sending no size.
+const GEMINI_RATIO_OPTIONS = [...IMAGE_RATIO_OPTIONS, { value: "21:9", width: 21, height: 9 }];
 const NANO_BANANA_3_RATIO_OPTIONS = [
-    ...GPT_IMAGE_25_RATIO_OPTIONS,
+    ...GEMINI_RATIO_OPTIONS,
     { value: "1:4", width: 1, height: 4 },
     { value: "4:1", width: 4, height: 1 },
     { value: "1:8", width: 1, height: 8 },
     { value: "8:1", width: 8, height: 1 },
 ];
-const GPT_IMAGE_25_MAX_REFERENCES = 9;
 
-// The Adobe Firefly async families on this relay (gpt-image-2*, nano-banana-*), gpt-image-2.5
-// included, share the same call convention: async task, tier read off the model name, result fetched
-// via the /content endpoint. gemini-3-pro / 3.1-flash-image-preview on the relay follow the same convention.
+// The Adobe Firefly async families on this relay (gpt-image and the Gemini image models) share the
+// same call convention: async task, result fetched via the /content endpoint.
 function isFireflyImageModel(config: AiConfig) {
-    const model = (config.model || config.imageModel || "").toLowerCase();
-    return model.includes("gpt-image-2") || model.includes("nano-banana") || isGeminiQualityTierModel(model);
+    return isGptImageModel(config) || isGeminiQualityTierModel(config.model || config.imageModel);
 }
 
 /**
- * 沧源的 gemini-nano-banana-2.1、gemini-3-pro-image-preview、gemini-3.1-flash-image-preview：一个模型名同时管
- * 1K / 2K / 4K。和 nano-banana 带档位的走同一份统一 JSON 契约，区别在清晰度不看模型名，而是发
- * `quality: 1k | 2k | 4k`（由面板的「分辨率」选，不发 web、不发 tier）。`size` 只能是 10 种比例之一，n 只能为 1，参考图最多
- * 14 张，不支持蒙版。同名模型在 Gemini 调用格式的渠道上走原生接口，那条路径先分流，不经过这里。
+ * 沧源的 gemini-nano-banana-2.1、gemini-3-pro-image、gemini-3.1-flash-image：一个模型名同时管 1K / 2K / 4K。
+ * 和 gpt-image 走同一份统一 JSON 契约，区别是清晰度发 `quality: 1k | 2k | 4k`（由面板的「分辨率」选），
+ * `size` 只能是 10 种比例之一，n 只能为 1，参考图最多 14 张，不支持蒙版。同名模型在 Gemini 调用格式的渠道上
+ * 走原生接口（那边的名字带 -preview），那条路径先分流，不经过这里。
  * gemini-nano-banana-3 也在这一族里，差异见 isNanoBanana3Model。
  */
 export function isGeminiQualityTierModel(model: string) {
@@ -360,164 +326,59 @@ export function isNanoBanana21Model(model: string) {
     return (model || "").toLowerCase().includes("nano-banana-2.1");
 }
 
-/**
- * 一个模型名同时管 1K / 2K / 4K 的（怪兽AI、龙虾的 gpt-image 系列，沧源的 Gemini 图像模型、gpt-image-2-x / 2.5-x）
- * 由面板的「分辨率」
- * 选档位，存在 config.imageResolution。
- */
+/** gpt-image 系列、Gemini 图像模型和 Midjourney 都是一个模型名管多档清晰度，由面板的「分辨率」选，存在 config.imageResolution。 */
 export const IMAGE_RESOLUTIONS = ["1K", "2K", "4K"];
 
+/** 存着的档位这个模型没有时退到 4K，没有 4K 就 2K。 */
 export function selectedImageResolution(config: AiConfig, resolutions = IMAGE_RESOLUTIONS) {
-    return resolutions.includes(config.imageResolution) ? config.imageResolution : "4K";
+    return [config.imageResolution, "4K", "2K"].find((item) => resolutions.includes(item)) || "";
 }
 
 /**
- * 沧源的聚合模型 gpt-image-2-x / gpt-image-2.5-x / gpt-image-2.6-x：清晰度由 `tier` 选，2.5-x / 2.6-x 还要用 `series`（flare |
- * sunburst）选产品线。tier 为 1k / 2k / 4k 时和对应的 k 公共名完全相同，所以其余规则都走带档位的
- * gpt-image-2 / 2.5。tier 还有个默认档 web，本站不用，只从面板的「分辨率」里取 1K / 2K / 4K。
+ * 沧源的 `midjourney`（三方原生线路）。走统一 JSON 异步契约，和 gpt-image、nano-banana 的差异：
+ *  - 面板只管 version / size / resolution，其余 MJ 参数（--s、--c、--sref、--raw……）由用户写在提示词末尾，原样发送。
+ *    提示词里写了同一项就不发我们的字段：两边的值不一致，上游直接回 400。
+ *  - 没有 quality / background；这条线路不分速度档，不发 speed。不支持蒙版，参考图最多 5 张。
+ *  - 带不带参考图都发 /images/generations（images 是它的字段），任务在 /images/tasks/{id} 查。
+ *  - n 固定为 1，一次请求出 4 张，V9 的 4K 只出 1 张。
  */
-export function isGptImageAggregateModel(model: string) {
-    return /gpt-image-2(\.[56])?-x$/i.test((model || "").trim());
+export function isMidjourneyModel(model: string) {
+    return (model || "").toLowerCase().includes("midjourney");
 }
-
-export const IMAGE_SERIES = ["flare", "sunburst"];
-
-export function selectedImageSeries(config: AiConfig) {
-    return IMAGE_SERIES.includes(config.imageSeries) ? config.imageSeries : "sunburst";
-}
-
-/**
- * Midjourney (`midjourney-1k` / `midjourney-2k`; the older `midjourney-8.2-*` names still match).
- * Async like the Firefly families, but a different parameter contract on every axis:
- *  - `size` is an aspect ratio from its own whitelist and must never be pixels; the tier is carried
- *    by the model name (no resolution / aspect_ratio field).
- *  - `quality` is FORBIDDEN. The knob is `speed`: relax (default, cheaper) | fast.
- *  - `n` is pinned to 1, yet one submission always renders 4 images returned as 4 `data[].url`.
- *  - `reference` says what the images in `images[]` are for, and it — not the payload — picks the
- *    endpoint: only "editor" goes to /images/edits, every other role stays on /images/generations.
- *  - Official flags may be written into the prompt (--ar, --fast, --relax, --v, --niji, --raw …);
- *    where they overlap our fields the two must agree, so we let the prompt win.
- */
 function isMidjourneyImageModel(config: AiConfig) {
-    return (config.model || config.imageModel || "").toLowerCase().includes("midjourney");
+    return isMidjourneyModel(config.model || config.imageModel);
+}
+export const MIDJOURNEY_VERSIONS = ["9", "8.2", "7"];
+const MIDJOURNEY_MAX_REFERENCES = 5;
+
+export function midjourneyVersion(config: AiConfig) {
+    return MIDJOURNEY_VERSIONS.includes(config.imageVersion) ? config.imageVersion : "8.2";
 }
 
-// Midjourney's supported ratios, portrait through landscape. 21:9 / 9:21 are NOT among them.
-const MIDJOURNEY_RATIO_OPTIONS = [
-    { value: "1:2", width: 1, height: 2 },
-    { value: "6:11", width: 6, height: 11 },
-    { value: "9:16", width: 9, height: 16 },
-    { value: "2:3", width: 2, height: 3 },
-    { value: "3:4", width: 3, height: 4 },
-    { value: "4:5", width: 4, height: 5 },
-    { value: "5:6", width: 5, height: 6 },
-    { value: "1:1", width: 1, height: 1 },
-    { value: "6:5", width: 6, height: 5 },
-    { value: "5:4", width: 5, height: 4 },
-    { value: "4:3", width: 4, height: 3 },
-    { value: "3:2", width: 3, height: 2 },
-    { value: "16:9", width: 16, height: 9 },
-    { value: "11:6", width: 11, height: 6 },
-    { value: "2:1", width: 2, height: 1 },
-];
-
-/**
- * What the images in `images[]` are for. "image" (the default) treats them as raw material, "style"
- * borrows only the palette and brushwork, "edit" keeps the objects and restyles them, "moodboard"
- * builds a style board. "editor" is the odd one out: it means "retouch this finished picture", takes
- * exactly one source, accepts a mask, and is the ONLY role that goes to /images/edits.
- */
-type MidjourneyReference = "image" | "style" | "edit" | "moodboard" | "editor";
-const MIDJOURNEY_REFERENCE_ROLES: MidjourneyReference[] = ["image", "style", "edit", "moodboard"];
-
-function midjourneyReference(config: AiConfig, hasMask: boolean): MidjourneyReference {
-    if (hasMask) return "editor";
-    const role = (config.imageReference || "").trim().toLowerCase() as MidjourneyReference;
-    return MIDJOURNEY_REFERENCE_ROLES.includes(role) ? role : "image";
+/** V9 有 1K / 2K / 4K，V8.1 / V8.2 只有 1K / 2K，其余版本和 Niji 没有分辨率这一项。 */
+export function midjourneyResolutions(version: string) {
+    return version === "9" ? IMAGE_RESOLUTIONS : /^8\.[12]$/.test(version) ? IMAGE_RESOLUTIONS.slice(0, 2) : [];
 }
 
-// Per-role reference caps: a retouch has a single canvas, and "edit" tops out at four objects.
-// The remaining roles have no published cap (0 means "no limit").
-function midjourneyMaxReferenceImages(reference: MidjourneyReference) {
-    if (reference === "editor") return 1;
-    if (reference === "edit") return 4;
-    return 0;
-}
-
-/**
- * 沧源不带档位的 `midjourney`：比例、版本、风格、排除项都按 MJ 写法写在提示词末尾，请求里只认
- * speed（relax / fast / turbo）/ images / response_format / async。没有 size、hd、reference，不支持蒙版，
- * 参考图最多 4 张，端点按统一契约跟着载荷走（带 images[] 就是 /edits）。提示词原样发送。
- */
-export function isBareMidjourneyModel(model: string) {
-    return /(^|:)midjourney$/i.test((model || "").trim());
-}
-const BARE_MIDJOURNEY_MAX_REFERENCES = 4;
-
-type MidjourneyRequest = {
-    /** Picks the endpoint. On 1k/2k only "editor" is an edit; mj2 and the bare midjourney follow the payload like everyone else. */
-    kind: ImageTaskKind;
-    /** The wire field, omitted for text-to-image where the role has nothing to describe. */
-    reference?: MidjourneyReference;
-    size?: string;
-    speed?: string;
-    mask?: string;
-};
-
-/**
- * Assembles Midjourney's per-request fields. `prompt` is the exact string that will be sent, so an
- * official flag anywhere in it — including one contributed by the system prompt — suppresses the
- * field it would clash with.
- *
- * A masked edit sends no `size`: the source image defines the canvas, and snapping its real ratio
- * (15:8 and the like) onto the whitelist would recompose the picture. Widening the frame is a
- * separate gesture upstream (`size` or `--ar` without a mask), not something the mask flow does.
- */
-function buildMidjourneyRequest(config: AiConfig, prompt: string, hasImages: boolean, mask?: string): MidjourneyRequest {
-    const role = midjourneyReference(config, Boolean(mask));
-    const size = role === "editor" || promptSetsAspectRatio(prompt) ? undefined : midjourneyRequestSize(config.size);
-    // mj2 只发 size，带参考图就走 /edits。它的蒙版在 createEditTask 里已经拦掉，这里不会是 editor。
-    if (isMj2Model(config.model)) return { kind: hasImages ? "edits" : "generations", ...(size ? { size } : {}) };
-    const speed = promptSetsSpeed(prompt) ? {} : { speed: midjourneySpeed(config) };
-    // 不带档位的 midjourney 只发 speed，比例等都在提示词里；蒙版同样在 createEditTask 里拦掉了。
-    if (isBareMidjourneyModel(config.model)) return { kind: hasImages ? "edits" : "generations", ...speed };
+/** 面板三项换算成请求字段。prompt 是最终发出去的整段提示词，系统提示词里写的参数也算数。 */
+function midjourneyFields(config: AiConfig, prompt: string, requestSize = "auto") {
+    const inPrompt = (flags: string) => new RegExp(`(^|\\s)--(${flags})(\\s|=|$)`, "i").test(prompt);
+    const panelVersion = midjourneyVersion(config);
+    // 分辨率要对得上真正生效的版本：面板选了 V9 的 4K、提示词却写 --v 7，这时发 resolution 会被拒。
+    const version = inPrompt("niji") ? "" : prompt.match(/(?:^|\s)--(?:version|v)[\s=]+([\d.]+)/i)?.[1] || panelVersion;
+    const resolution = selectedImageResolution(config, midjourneyResolutions(panelVersion));
     return {
-        kind: role === "editor" ? "edits" : "generations",
-        ...(hasImages ? { reference: role } : {}),
-        ...(size ? { size } : {}),
-        ...speed,
-        ...(mask ? { mask } : {}),
+        ...(inPrompt("v|version|niji") ? {} : { version: panelVersion }),
+        ...(inPrompt("ar|aspect") ? {} : { size: requestSize }),
+        ...(!inPrompt("hd|sd") && midjourneyResolutions(version).includes(resolution) ? { resolution: resolution.toLowerCase() } : {}),
     };
 }
 
 /**
- * Midjourney renders exactly this many images per submission and `n` cannot be lowered, so the
- * surfaces that ask for N images fill their slots in groups of 4 from a single request instead of
- * paying for a whole 4-image submission per slot.
- */
-export const MIDJOURNEY_IMAGES_PER_REQUEST = 4;
-
-/** Model-name test for the surfaces that only hold the (possibly channel-prefixed) model string. */
-export function isMidjourneyModel(model: string) {
-    return (model || "").toLowerCase().includes("midjourney");
-}
-
-/**
- * mj2（`mj2-midjourney`）：沧源新上的 Midjourney。名字里也有 midjourney，所以先被当成 MJ 认出来，再在这里分开。
- * 比例白名单、一次固定 4 张、从 data[].url 取图、提示词里的 --ar 优先，这些和 1k/2k 一样；不同的是它只认
- * size / images / response_format / async：没有 speed、没有 reference、不支持蒙版，参考图最多 5 张，端点按统一
- * 契约跟着载荷走（带 images[] 就是 /edits）。提示词不删参数，只在没写版本时补 --v 8.2（见 midjourneyPrompt）。
- */
-export function isMj2Model(model: string) {
-    return (model || "").toLowerCase().includes("mj2");
-}
-const MJ2_MAX_REFERENCES = 5;
-
-/**
  * 按 OpenAI 官方接口同步出图的渠道：怪兽AI（api.eaheng.com）和龙虾（api.longxiadev.store）。模型名和沧源一模一样，规则却不同：
- *  - 同一个模型名同时管 1K / 2K / 4K，档位由面板的「分辨率」选；宽高比按沧源 k 系列同一套预算换算成
- *    显式像素（4K 的 1:1 → 2880x2880、9:16 → 2160x3840，和怪兽实测的尺寸一致）。龙虾的 gpt-image-2 就是沧源的
- *    gpt-image-2-x，2.5 / 2.6 的 flare / sunburst 就是沧源 2.5-x / 2.6-x 选定了系列，所以没有「系列」。
+ *  - 同一个模型名同时管 1K / 2K / 4K，档位由面板的「分辨率」选；宽高比按沧源同一套预算换算成
+ *    显式像素（4K 的 1:1 → 2880x2880、9:16 → 2160x3840，和怪兽实测的尺寸一致）。龙虾的参数和沧源同名模型一样，
+ *    只是它的 gpt-image-2 画质有五档，沧源的只有三档。
  *  - 怪兽的后缀 -high / -max 是画质档（实际档位以 quality 为准），不是分辨率；-flare / -sunburst 也按 quality 出图，
  *    只有不带任何后缀的 gpt-image-2.5 恒为 medium。
  *  - 同步的 OpenAI 接口：文生图 JSON /images/generations，参考图和蒙版 multipart /images/edits。
@@ -586,30 +447,29 @@ async function postSyncImage(requestConfig: AiConfig, prompt: string, n: number,
 }
 
 /**
- * Whether the model accepts a `background` parameter at all — only gpt-image-2 does (see
+ * Whether the model accepts a `background` parameter at all — only gpt-image and nano-banana-3 do (see
  * gptImageBackground), plus every model on 怪兽AI / 龙虾. The result surfaces record the requested
  * background to flag "transparent was asked for but no alpha channel came back"; without this test a
  * stale "transparent" left in the config would put that warning on every Midjourney / nano-banana
  * image, whose requests never carry the parameter in the first place.
  */
 export function supportsImageBackground(config: AiConfig, model = config.model) {
-    if (isSyncImageModel(config, model) || isNanoBanana3Model(model)) return true;
-    const value = (model || "").toLowerCase();
-    // The tier-less gpt-image-2.5 is the one SKU in the family without a background parameter; its
-    // -1k/-2k/-4k siblings carry the full gpt-image-2 field set.
-    return value.includes("gpt-image-2") && (!/gpt-image-2\.[56]/.test(value) || /(1k|2k|4k)/.test(value) || isGptImageAggregateModel(value));
+    return isSyncImageModel(config, model) || isNanoBanana3Model(model) || (model || "").toLowerCase().includes("gpt-image-2");
 }
 
-/** 一次请求预留几个结果位：Midjourney 固定 4 张；nano-banana-3 拆图按最多层数 +1（回包可能另带一张合成图）；其余 1 张。 */
-function imageSlotsPerRequest(model: string, imageLayers?: string) {
-    if (isMidjourneyModel(model)) return MIDJOURNEY_IMAGES_PER_REQUEST;
-    const layers = isNanoBanana3Model(model) ? nanoBanana3Layers(imageLayers) : 0;
+/**
+ * 一次请求预留几个结果位：Midjourney 4 张、V9 的 4K 只有 1 张（提示词里的 --v / --hd 会改变这一点，所以要带上
+ * prompt）；nano-banana-3 拆图按最多层数 +1（回包可能另带一张合成图）；其余 1 张。
+ */
+function imageSlotsPerRequest(config: AiConfig, prompt: string) {
+    if (isMidjourneyModel(config.model)) return midjourneyFields(config, withSystemPrompt(config, prompt)).resolution === "4k" ? 1 : 4;
+    const layers = isNanoBanana3Model(config.model) ? nanoBanana3Layers(config.imageLayers) : 0;
     return layers ? layers + 1 : 1;
 }
 
 /** 一次请求出多张的，面板上数的是「生成次数」而不是张数。 */
-export function countsImageSubmissions(model: string, imageLayers?: string) {
-    return imageSlotsPerRequest(model, imageLayers) > 1;
+export function countsImageSubmissions(config: AiConfig) {
+    return imageSlotsPerRequest(config, "") > 1;
 }
 
 /** nano-banana-3 拆图预留的结果位，没交付的层在结束后隐藏，不算失败。 */
@@ -622,13 +482,13 @@ export function hidesUnusedImageSlots(model: string, slotCount: number) {
  * the count is a number of SUBMISSIONS, not of images — one submission renders several — so each
  * opens several slots. Every other model counts images directly, one per request.
  */
-export function imageResultSlotCount(count: number, model: string, imageLayers?: string) {
-    return count * imageSlotsPerRequest(model, imageLayers);
+export function imageResultSlotCount(count: number, config: AiConfig, prompt: string) {
+    return count * imageSlotsPerRequest(config, prompt);
 }
 
 /** Slot indexes grouped into the batches a single request can fill (one slot per batch by default). */
-export function imageRequestBatches(count: number, model: string, imageLayers?: string) {
-    const size = imageSlotsPerRequest(model, imageLayers);
+export function imageRequestBatches(count: number, config: AiConfig, prompt: string) {
+    const size = imageSlotsPerRequest(config, prompt);
     return Array.from({ length: Math.ceil(count / size) }, (_, batch) => Array.from({ length: Math.min(size, count - batch * size) }, (_, offset) => batch * size + offset));
 }
 
@@ -655,128 +515,39 @@ function snapRequestRatio(size: string, options: Array<{ value: string; width: n
     ).value;
 }
 
-/** Midjourney `size`: a whitelisted ratio, never pixels; its own default is 9:16. */
-function midjourneyRequestSize(size: string) {
-    return snapRequestRatio(size, MIDJOURNEY_RATIO_OPTIONS);
-}
-
-/**
- * Midjourney's `speed`: relax (default, cheaper) or fast. This is NOT a quality setting — the model
- * page says so outright, and `quality` is a forbidden field here. It shares `config.quality` for
- * storage because that slot already carried Midjourney's old standard|raw gear; any value that is
- * not "fast" (including those stale gears) means relax.
- */
-function midjourneySpeed(config: AiConfig) {
-    const speed = (config.quality || "").trim().toLowerCase();
-    // turbo 只有不带档位的 midjourney 认。
-    return speed === "fast" || (speed === "turbo" && isBareMidjourneyModel(config.model)) ? speed : "relax";
-}
-
-/**
- * Official flags written into the prompt win over our fields: the model page requires `size` and
- * `--ar` (and `speed` and `--fast`/`--relax`) to agree whenever both are present, so when the prompt
- * already carries one we simply omit ours rather than risk a mismatch.
- */
-function promptSetsAspectRatio(prompt: string) {
-    // --aspect is the long form of --ar; missing it would let our `size` contradict the prompt.
-    return /(^|\s)--(ar|aspect)(\s|=|$)/i.test(prompt);
-}
-function promptSetsSpeed(prompt: string) {
-    return /(^|\s)--(fast|relax|turbo)(\s|$)/i.test(prompt);
-}
-
-// Midjourney's tier comes from the model name, and 2K is the only one --hd means anything on.
-function isMidjourney2kModel(config: AiConfig) {
-    return (config.model || config.imageModel || "").toLowerCase().includes("2k");
-}
-
-/**
- * Flags the model rejects outright, removed from the prompt rather than passed through. --turbo is
- * unsupported on both tiers; --hd asks for 2K, so on midjourney-1k the model page calls it a
- * mistake while on midjourney-2k it is legitimate and kept.
- *
- * This is the one place the prompt is rewritten. Unlike --ar and --fast — which have a field of ours
- * to stand down for — these have no counterpart, and leaving one in gets the whole submission
- * rejected. Every other official flag is passed through untouched.
- */
-function stripUnsupportedMidjourneyFlags(prompt: string, config: AiConfig) {
-    // Literal regexes rather than RegExp-from-template: `\s` inside a template literal collapses to
-    // a bare "s", which silently turns the pattern into nonsense that matches almost nothing.
-    const pattern = isMidjourney2kModel(config) ? /(^|\s)--turbo(?=\s|$)/gi : /(^|\s)--(hd|turbo)(?=\s|$)/gi;
-    const stripped = prompt.replace(pattern, "$1");
-    // Tidy the gap the removal leaves behind without touching the blank line the system prompt adds.
-    return stripped
-        .replace(/[ \t]{2,}/g, " ")
-        .replace(/[ \t]+\n/g, "\n")
-        .trim();
-}
-
-// mj2 不写版本时上游默认的不是 8.2，所以提示词里没有 --v / --version / --niji 就在末尾补上。
-const MJ2_DEFAULT_VERSION = "8.2";
-
-/** 发给 MJ 的最终提示词：不带档位的 midjourney 原样发；mj2 补版本、改 raw 写法；1k/2k 删掉它不支持的参数。 */
-function midjourneyPrompt(prompt: string, config: AiConfig) {
-    if (isBareMidjourneyModel(config.model)) return prompt;
-    if (!isMj2Model(config.model)) return stripUnsupportedMidjourneyFlags(prompt, config);
-    const versioned = /(^|\s)--(v|version|niji)(\s|=|$)/i.test(prompt) ? prompt : `${prompt.trimEnd()} --v ${MJ2_DEFAULT_VERSION}`;
-    // V8 的 raw 是 --raw；V7 的写法 --style raw 和 --v 8.x 一起发会报「无效参数」（实测），--v 7 时保留原样。
-    return /(^|\s)--(v|version)[\s=]+8/i.test(versioned) ? versioned.replace(/(^|\s)--style\s+raw(?=\s|$)/gi, "$1--raw") : versioned;
-}
-
-// Both the tiered Firefly SKUs and Midjourney render exactly one submission per call: `n` may not be
+// Both the Firefly families and Midjourney render exactly one submission per call: `n` may not be
 // raised (Midjourney returns its 4 images from that single n=1 submission).
 function imageRequestCount(config: AiConfig, n: number) {
-    return imageResolutionTier(config) || isMidjourneyImageModel(config) || isGeminiQualityTierModel(config.model) ? 1 : n;
+    return usesUnifiedImageJson(config) ? 1 : n;
 }
 
-/**
- * Resolution tier for the Firefly async models (…-1k/-2k/-4k). On the JSON path the tier is implied
- * by the model name and only selects how `size` is expressed; the multipart /edits form still sends
- * it as output_resolution. A family without a tier suffix returns undefined and falls back to the
- * OpenAI-style `size` ratio path.
- */
-function imageResolutionTier(config: AiConfig): "1K" | "2K" | "4K" | undefined {
-    if (!isFireflyImageModel(config)) return undefined;
-    const model = (config.model || config.imageModel || "").toLowerCase();
-    if (isGptImageAggregateModel(model)) return selectedImageResolution(config) as "1K" | "2K" | "4K";
-    if (model.includes("4k")) return "4K";
-    if (model.includes("2k")) return "2K";
-    if (model.includes("1k")) return "1K";
-    return undefined;
-}
-
-/**
- * The SKUs whose `size` IS the aspect ratio ("1:1" / "3:2" / "2:3" / "auto"): the tier-less
- * `gpt-image-2` and the tier-less gpt-image-2.5 names. The platform picks the pixels for us — so the
- * ratio must NOT be resolved to explicit dimensions — and there is no `quality` knob at all (the
- * settings panel hides it for these models). Adding a -1k/-2k/-4k suffix moves a model out of here
- * and onto the tier path, which converts the ratio to explicit pixels.
- */
-function isRatioSizeImageModel(config: AiConfig) {
-    return !imageResolutionTier(config) && (isGptImage25Model(config) || isGptImage2Model(config));
-}
-
-// Every gpt-image-2 / 2.5 shape, nano-banana and Midjourney go through the unified JSON
-// /images/generations task (it honors reference images via `images[]`, unlike multipart /edits).
+// Every gpt-image, Gemini image model and Midjourney goes through the unified JSON /images/generations
+// task (it honors reference images via `images[]`, unlike multipart /edits).
 function usesUnifiedImageJson(config: AiConfig) {
-    return Boolean(imageResolutionTier(config)) || isRatioSizeImageModel(config) || isMidjourneyImageModel(config) || isGeminiQualityTierModel(config.model);
+    return isFireflyImageModel(config) || isMidjourneyImageModel(config);
 }
 
-// gpt-image-2 detail-rendering quality (independent of resolution), default high. A value from
-// another family's gear (Midjourney's relax/fast, an empty slot) falls back to that default.
 const GPT_IMAGE_QUALITY_VALUES = ["low", "medium", "high", "xhigh", "max"];
+
+/** 沧源的 gpt-image-2 只有低 / 中 / 高三档画质；2.5、2.6 和龙虾的 gpt-image-2 有五档。面板和请求共用。 */
+export function gptImageQualities(model: string, isSync: boolean) {
+    return !isSync && /^gpt-image-2$/i.test(model.trim()) ? GPT_IMAGE_QUALITY_VALUES.slice(0, 3) : GPT_IMAGE_QUALITY_VALUES;
+}
+
+// Detail-rendering quality (independent of resolution), default high. A value the model doesn't list
+// (an xhigh left over from gpt-image-2.5) falls back to that default.
 function gptImageQuality(config: AiConfig) {
     const quality = (config.quality || "").trim().toLowerCase();
-    return GPT_IMAGE_QUALITY_VALUES.includes(quality) ? quality : "high";
+    return gptImageQualities(config.model, isSyncImageConfig(config)).includes(quality) ? quality : "high";
 }
 
 /**
  * gpt-image-2 background mode: "transparent" cuts the area outside the subject to alpha=0,
  * "opaque" forces a filled background. "auto" (or any other value) sends nothing and leaves the
- * model's own default in place. Only gpt-image-2 accepts the parameter — nano-banana rejects it.
+ * model's own default in place. Only gpt-image and nano-banana-3 accept the parameter.
  */
 function gptImageBackground(config: AiConfig) {
-    if (!isGptImage2Model(config) && !isSyncImageConfig(config) && !isNanoBanana3Model(config.model)) return undefined;
+    if (!isGptImageModel(config) && !isSyncImageConfig(config) && !isNanoBanana3Model(config.model)) return undefined;
     const background = (config.imageBackground || "").trim().toLowerCase();
     return background === "transparent" || background === "opaque" ? background : undefined;
 }
@@ -793,10 +564,10 @@ function gptImageBackground(config: AiConfig) {
  * back as plain RGB with no channel at all. Hence the "未抠出透明" badge on the result surfaces.
  */
 function usesExplicitOutputFormat(config: AiConfig) {
-    return isGptImage2Model(config);
+    return isGptImageModel(config);
 }
 
-// Per-tier maximum total pixels for gpt-image-2 (each is a perfect square: 1024²/2048²/2880²).
+// Per-resolution maximum total pixels for gpt-image (each is a perfect square: 1024²/2048²/2880²).
 const IMAGE_TIER_MAX_PIXELS: Record<string, number> = { "1K": 1048576, "2K": 4194304, "4K": 8294400 };
 
 function integerGcd(a: number, b: number): number {
@@ -807,7 +578,7 @@ function integerGcd(a: number, b: number): number {
 }
 
 /**
- * Convert an aspect ratio to an explicit gpt-image-2 `size` for the model's tier: exact ratio first
+ * Convert an aspect ratio to an explicit gpt-image `size` for the selected resolution: exact ratio first
  * (both edges are 16·reducedRatio·k, so the ratio is preserved precisely), then the largest k that
  * still fits the tier's pixel budget and the 3840 max edge. Falls back to an approximate fit only
  * for pathological custom ratios that can't fit an exact multiple in the budget.
@@ -860,16 +631,13 @@ async function sourceImageRatio(source: ReferenceImage | undefined): Promise<str
 
 /**
  * Size for a masked (inpaint) edit: the mask is pixel-aligned to the source, so the output MUST keep
- * the source's exact ratio — the panel's ratio is ignored. gpt-image-2 then fills its tier's pixel
- * budget at that exact ratio; the OpenAI /edits path resolves it to explicit pixels for the quality.
+ * the source's exact ratio — the panel's ratio is ignored. Only the OpenAI-style multipart /edits path
+ * gets here, and it resolves the ratio to explicit pixels for the quality.
  */
-async function maskEditRequestSize(config: AiConfig, quality: string | undefined, source: ReferenceImage | undefined): Promise<string | undefined> {
+async function maskEditRequestSize(quality: string | undefined, source: ReferenceImage | undefined): Promise<string | undefined> {
     const ratio = await sourceImageRatio(source);
     if (!ratio) return undefined;
-    // Tier families (gpt-image-2 / nano-banana): buildEditFormData fits the ratio to the tier budget.
-    // Tier-less gpt-image-2 takes the ratio verbatim and resolves the pixels upstream.
-    if (imageResolutionTier(config) || isRatioSizeImageModel(config)) return ratio;
-    // OpenAI-style /edits: resolve to explicit pixels; degrade gracefully for >3:1 or invalid ratios.
+    // Degrade gracefully for >3:1 or invalid ratios.
     try {
         return resolveRequestSize(quality, ratio);
     } catch {
@@ -1046,7 +814,7 @@ export async function pollImageTaskOnce(config: AiConfig, task: ImageGenerationT
         if (IMAGE_TASK_SUCCESS_STATUSES.includes(status)) {
             const contentImage = shouldFetchTaskContentImage(requestConfig) ? await fetchTaskContentImage(requestConfig, task.id, options) : null;
             if (contentImage) return { status: "completed", result: [contentImage] };
-            if (isGptImage24kModel(requestConfig) || isMidjourneyImageModel(requestConfig)) return { status: "failed", error: "图片任务已完成，但接口没有返回图片 URL" };
+            if ((isGptImageModel(requestConfig) && selectedImageResolution(requestConfig) === "4K") || isMidjourneyImageModel(requestConfig)) return { status: "failed", error: "图片任务已完成，但接口没有返回图片 URL" };
         }
         // Name the last state the task reported. Without it a timeout is indistinguishable between "the
         // queue really is that slow" and "we never recognised the state the task ended in".
@@ -1113,7 +881,6 @@ function buildEditFormData({
     files: File[];
     maskFile?: File;
 }) {
-    const tier = imageResolutionTier(requestConfig);
     const formData = new FormData();
     formData.set("model", requestConfig.model);
     formData.set("prompt", withSystemPrompt(requestConfig, requestPrompt));
@@ -1121,40 +888,13 @@ function buildEditFormData({
     if (useAsyncTask) {
         formData.set("async", "true");
         formData.set("stream", "false");
-        // Match the JSON path: gpt-image-2 and Midjourney both want response_format=url.
-        if (isGptImage2Model(requestConfig) || isMidjourneyImageModel(requestConfig)) formData.set("response_format", "url");
     } else {
         formData.set("response_format", "b64_json");
     }
-    if (tier) {
-        if (isGptImage2Model(requestConfig)) {
-            // Pass the ratio through as `size` and let the platform fit it to the model's SKU budget
-            // (verified on 4K: size=1:1 -> 2880x2880, size=16:9 -> 3840x2160).
-            //
-            // Do NOT resolve it to explicit pixels here: /edits classifies an explicit size by its
-            // LONGEST EDGE, so 1K's own in-budget size for 9:16 — 720x1280, 921,600px, well under the
-            // 1024² budget — reads as 2K and is rejected with "is a fixed 1K SKU, but size requests
-            // 2K". Only 4K survived, because its long edge lands inside 4K's own class. /generations
-            // accepts those same pixels, so the mismatch is specific to the explicit form on /edits.
-            if (requestSize) formData.set("size", requestSize);
-            formData.set("quality", gptImageQuality(requestConfig));
-        } else {
-            // nano-banana: the /edits endpoint honors `size` as an OpenAI-style ratio + resolution tier.
-            if (requestSize) formData.set("size", requestSize);
-            formData.set("output_resolution", tier);
-        }
-    } else if (isRatioSizeImageModel(requestConfig)) {
-        // Tier-less gpt-image-2: `size` IS the ratio (no pixel math) — the platform sizes its own SKU.
-        // No `quality` — this SKU doesn't take one.
-        if (requestSize) formData.set("size", requestSize);
-    } else {
-        if (!isFireflyImageModel(requestConfig)) formData.set("output_format", IMAGE_OUTPUT_FORMAT);
-        if (quality) formData.set("quality", quality);
-        if (requestSize) formData.set("size", requestSize);
-    }
-    const background = gptImageBackground(requestConfig);
-    if (background) formData.set("background", background);
-    if (usesExplicitOutputFormat(requestConfig)) formData.set("output_format", IMAGE_OUTPUT_FORMAT);
+    // 统一契约的模型都走 JSON，只有不在契约上的渠道（OpenAI 原生 /images/edits）才用这份表单。
+    formData.set("output_format", IMAGE_OUTPUT_FORMAT);
+    if (quality) formData.set("quality", quality);
+    if (requestSize) formData.set("size", requestSize);
     // Multi-image references repeat the `image` field — the API rejects `image[]`.
     files.forEach((file) => formData.append("image", file));
     if (maskFile) formData.set("mask", maskFile);
@@ -1547,7 +1287,7 @@ const GEMINI_MAX_REFERENCES = 14;
  * nano-banana-2.1 认，Pro / 3.1 发了也没回显，所以只给它发，固定最高档。
  */
 function geminiImageGenerationConfig(config: AiConfig) {
-    const aspectRatio = snapRequestRatio(config.size, GPT_IMAGE_25_RATIO_OPTIONS);
+    const aspectRatio = snapRequestRatio(config.size, GEMINI_RATIO_OPTIONS);
     const imageSize = supportsGeminiImageSize(config.model) ? selectedImageResolution(config) : undefined;
     return {
         responseModalities: ["TEXT", "IMAGE"],
@@ -1578,17 +1318,8 @@ function parseGeminiImagePayload(payload: GeminiPayload) {
 }
 
 /** The size/quality fields each model family accepts, per its own model page. */
-function imageGenerationModelFields(requestConfig: AiConfig, requestSize: string | undefined, quality: string | undefined, midjourney?: MidjourneyRequest) {
-    // Midjourney: the whitelisted ratio goes in `size` verbatim and the tier lives in the model name,
-    // so no pixel math and no resolution field. `quality` is forbidden — `speed` is the knob — and a
-    // flag already written into the prompt takes precedence over both of ours.
-    if (midjourney) {
-        return {
-            ...(midjourney.size ? { size: midjourney.size } : {}),
-            ...(midjourney.speed ? { speed: midjourney.speed } : {}),
-            ...(midjourney.reference ? { reference: midjourney.reference } : {}),
-        };
-    }
+function imageGenerationModelFields(requestConfig: AiConfig, requestSize: string | undefined, quality: string | undefined, prompt: string) {
+    if (isMidjourneyImageModel(requestConfig)) return midjourneyFields(requestConfig, prompt, requestSize);
     // nano-banana-3: 同下，再加 8k、拆图和固定的 thinking_level（background 在 postImageTask 里统一发）。
     if (isNanoBanana3Model(requestConfig.model)) {
         const layers = nanoBanana3Layers(requestConfig.imageLayers);
@@ -1604,60 +1335,49 @@ function imageGenerationModelFields(requestConfig: AiConfig, requestSize: string
     if (isGeminiQualityTierModel(requestConfig.model)) {
         return { ...(requestSize ? { size: requestSize } : {}), quality: selectedImageResolution(requestConfig).toLowerCase() };
     }
-    const tier = imageResolutionTier(requestConfig);
-    if (tier) {
-        return isGptImage2Model(requestConfig)
-            ? // gpt-image-2 -1k/-2k/-4k: convert the ratio to an explicit `size` within the tier's
-              // pixel budget, plus the quality knob. (aspect_ratio is unreliable upstream.)
-              {
-                  ...(gptImageTierSize(requestSize, tier) ? { size: gptImageTierSize(requestSize, tier) } : {}),
-                  quality: gptImageQuality(requestConfig),
-                  ...(isGptImageAggregateModel(requestConfig.model) ? { ...(isGptImage25Model(requestConfig) ? { series: selectedImageSeries(requestConfig) } : {}), tier: tier.toLowerCase() } : {}),
-              }
-            : // nano-banana: a whitelisted ratio in `size`, with the tier read off the model name.
-              // aspect_ratio / image_size / output_resolution are named in the unified contract as
-              // fields that are NOT part of it, so none of them may be sent.
-              { ...(requestSize ? { size: requestSize } : {}) };
+    // gpt-image: ratio × 「分辨率」 as an explicit pixel `size`, plus the quality knob. There is no tier
+    // field, so the pixels are the only thing carrying the resolution — a missing ratio ("auto" left
+    // over from nano-banana-3) counts as 1:1 instead of dropping `size` and the resolution with it.
+    if (isGptImageModel(requestConfig)) {
+        const size = gptImageTierSize(requestSize || "1:1", selectedImageResolution(requestConfig));
+        return { ...(size ? { size } : {}), quality: gptImageQuality(requestConfig) };
     }
-    // Tier-less gpt-image-2 and gpt-image-2.5: `size` IS the ratio — no tier budget, no pixel math,
-    // no quality. For gpt-image-2.5 that is the whole optional field set.
-    if (isRatioSizeImageModel(requestConfig)) return { ...(requestSize ? { size: requestSize } : {}) };
-    return { ...(quality ? { quality } : {}), ...(requestSize ? { size: requestSize } : {}), ...(!isFireflyImageModel(requestConfig) ? { output_format: IMAGE_OUTPUT_FORMAT } : {}) };
+    return { ...(quality ? { quality } : {}), ...(requestSize ? { size: requestSize } : {}), output_format: IMAGE_OUTPUT_FORMAT };
 }
 
 /**
  * Unified JSON image task. The endpoint follows the payload, per the relay's unified contract: a
  * request carrying reference images is an edit and goes to /images/edits, everything else is a plain
  * generation on /images/generations. The async task is then polled on whichever endpoint created it.
+ * Midjourney is the exception: always /images/generations, polled on /images/tasks.
  *
  * `imageUrls` and `mask` carry the contract's documented HTTPS URL form: the browser's images are
  * uploaded to R2 first (see hostedReferenceUrl) because gpt-image-2.5 no longer accepts data URIs.
  * Where no upload endpoint is configured they fall back to data URIs, which the relay still tolerates.
  */
-async function postImageTask(requestConfig: AiConfig, selectedModel: string, prompt: string, imageUrls: string[], n: number, options?: RequestOptions, midjourney?: MidjourneyRequest, mask?: string): Promise<ImageTaskCreation> {
-    // The endpoint follows the payload — except for Midjourney 1k/2k, where it follows the reference
-    // role: only "editor" is an edit, every other role stays on /generations even when it carries images[].
-    const kind: ImageTaskKind = midjourney ? midjourney.kind : imageUrls.length ? "edits" : "generations";
+async function postImageTask(requestConfig: AiConfig, selectedModel: string, prompt: string, imageUrls: string[], n: number, options?: RequestOptions, mask?: string): Promise<ImageTaskCreation> {
+    const isMidjourney = isMidjourneyImageModel(requestConfig);
+    const kind: ImageTaskKind = imageUrls.length && !isMidjourney ? "edits" : "generations";
     const quality = resolveImageQualityForRequest(requestConfig, normalizeQuality(requestConfig.quality));
     const useAsyncTask = shouldUseAsyncImageTask(requestConfig);
-    const requestSize = useAsyncTask ? asyncRequestSize(requestConfig, quality, Boolean(mask)) : resolveRequestSize(quality, requestConfig.size);
+    const requestSize = useAsyncTask ? asyncRequestSize(requestConfig, quality) : resolveRequestSize(quality, requestConfig.size);
     const useFireflyFields = isFireflyImageModel(requestConfig);
     // response_format=url is the contract's recommendation and every one of these model pages lists
-    // it: gpt-image-2's 2K tier crashes on the b64_json default, Midjourney's four results are
+    // it: gpt-image-2's 2K crashes on the b64_json default, Midjourney's four results are
     // re-hosted URLs anyway, and nano-banana's page recommends it too.
-    const useUrlResponseFormat = isFireflyImageModel(requestConfig) || isMidjourneyImageModel(requestConfig);
-    const useOpenAiAsyncExtras = !useFireflyFields && !isMidjourneyImageModel(requestConfig);
+    const useUrlResponseFormat = useFireflyFields || isMidjourney;
+    const useOpenAiAsyncExtras = !useUrlResponseFormat;
     const fullPrompt = withSystemPrompt(requestConfig, prompt);
     const response = await axios.post<ImageApiResponse>(
         aiApiUrl(requestConfig, `/images/${kind}`),
         {
             model: requestConfig.model,
-            prompt: midjourney ? midjourneyPrompt(fullPrompt, requestConfig) : fullPrompt,
+            prompt: fullPrompt,
             n: imageRequestCount(requestConfig, n),
             ...(imageUrls.length ? { images: imageUrls } : {}),
             ...(mask ? { mask } : {}),
-            ...imageGenerationModelFields(requestConfig, requestSize, quality, midjourney),
-            // background / output_format are "仅模型页列出时可用", and only gpt-image-2 lists them.
+            ...imageGenerationModelFields(requestConfig, requestSize, quality, fullPrompt),
+            // background / output_format are "仅模型页列出时可用": gpt-image takes both, nano-banana-3 only background.
             // `stream` does not appear in the contract's field table at all, so it is no longer sent.
             ...(gptImageBackground(requestConfig) ? { background: gptImageBackground(requestConfig) } : {}),
             ...(usesExplicitOutputFormat(requestConfig) ? { output_format: IMAGE_OUTPUT_FORMAT } : {}),
@@ -1665,7 +1385,7 @@ async function postImageTask(requestConfig: AiConfig, selectedModel: string, pro
         },
         { headers: aiHeaders(requestConfig, "application/json"), signal: options?.signal },
     );
-    return useAsyncTask ? taskOrImages(response.data, requestConfig, kind, selectedModel, options) : { images: parseImagePayload(response.data) };
+    return useAsyncTask ? taskOrImages(response.data, requestConfig, isMidjourney ? "tasks" : kind, selectedModel, options) : { images: parseImagePayload(response.data) };
 }
 
 /**
@@ -1699,8 +1419,7 @@ export async function createGenerationTask(config: AiConfig, prompt: string, opt
     }
     try {
         if (isSyncImageConfig(requestConfig)) return { images: await postSyncImage(requestConfig, prompt, n, requestConfig.size, [], undefined, options) };
-        const midjourney = isMidjourneyImageModel(requestConfig) ? buildMidjourneyRequest(requestConfig, withSystemPrompt(requestConfig, prompt), false) : undefined;
-        return await postImageTask(requestConfig, selectedModel, prompt, [], n, options, midjourney);
+        return await postImageTask(requestConfig, selectedModel, prompt, [], n, options);
     } catch (error) {
         throw new Error(readCreateError(error));
     }
@@ -1722,16 +1441,9 @@ export async function createEditTask(config: AiConfig, prompt: string, reference
             throw new Error(readCreateError(error));
         }
     }
-    if (isMj2Model(requestConfig.model) || isBareMidjourneyModel(requestConfig.model)) {
-        const maxReferences = isMj2Model(requestConfig.model) ? MJ2_MAX_REFERENCES : BARE_MIDJOURNEY_MAX_REFERENCES;
+    if (isMidjourneyImageModel(requestConfig)) {
         if (mask) throw new Error(`${requestConfig.model} 不支持蒙版编辑，请换用其他模型`);
-        if (references.length > maxReferences) throw new Error(`${requestConfig.model} 最多支持 ${maxReferences} 张参考图，请减少参考图数量`);
-    } else if (isMidjourneyImageModel(requestConfig)) {
-        const role = midjourneyReference(requestConfig, Boolean(mask));
-        const maxReferences = midjourneyMaxReferenceImages(role);
-        if (maxReferences && references.length > maxReferences) {
-            throw new Error(`Midjourney ${role === "editor" ? "局部编辑只能使用 1 张源图" : `${role === "edit" ? "的「改已有物体」" : ""}最多支持 ${maxReferences} 张参考图`}，请减少参考图数量`);
-        }
+        if (references.length > MIDJOURNEY_MAX_REFERENCES) throw new Error(`${requestConfig.model} 最多支持 ${MIDJOURNEY_MAX_REFERENCES} 张参考图，请减少参考图数量`);
     }
     // gpt-image-2.5 caps an edit at 9 reference images; say so here rather than let it 400 upstream.
     if (isGptImage25Model(requestConfig) && references.length > GPT_IMAGE_25_MAX_REFERENCES) {
@@ -1749,29 +1461,18 @@ export async function createEditTask(config: AiConfig, prompt: string, reference
             const ratio = maskEdit ? await sourceImageRatio(references[0]) : requestConfig.size;
             return { images: await postSyncImage(requestConfig, requestPrompt, n, ratio, files, maskEdit?.mask, options) };
         }
-        // Midjourney routes by reference role rather than by payload, and its masked edit is JSON on
-        // /images/edits — not the multipart form the other families use — so it branches out here.
-        if (isMidjourneyImageModel(requestConfig)) {
-            const source = references[0];
-            const maskPair = mask && source ? await hostedMaskEditPair(source, mask) : undefined;
-            const imageUrls = maskPair ? [maskPair.image] : await Promise.all(references.map(hostedReferenceUrl));
-            const midjourney = buildMidjourneyRequest(requestConfig, withSystemPrompt(requestConfig, requestPrompt), imageUrls.length > 0, maskPair?.mask);
-            return await postImageTask(requestConfig, selectedModel, requestPrompt, imageUrls, n, options, midjourney, midjourney.mask);
-        }
         // Every unified-contract family takes its masked edit as JSON on /images/edits, with the source
-        // and the mask as HTTPS URLs — `mask` is a documented JSON field and now requires a link too,
-        // so the tiered SKUs no longer need the multipart form. The source and mask are still paired
-        // first: /edits requires them to share both format and dimensions.
+        // and the mask as HTTPS URLs — `mask` is a documented JSON field and requires a link too. The
+        // source and mask are still paired first: /edits requires them to share both format and dimensions.
         if (usesUnifiedImageJson(requestConfig) && mask && references[0]) {
             const maskPair = await hostedMaskEditPair(references[0], mask);
             // The mask is pixel-aligned to the source, so the output must keep the source's exact
-            // ratio and the panel's selection is ignored. (The tier-less gpt-image-2.5 sends no size
-            // at all for a masked edit — asyncRequestSize drops it regardless of what is set here.)
+            // ratio and the panel's selection is ignored.
             const maskConfig = { ...requestConfig, size: (await sourceImageRatio(references[0])) || requestConfig.size };
-            return await postImageTask(maskConfig, selectedModel, requestPrompt, [maskPair.image], n, options, undefined, maskPair.mask);
+            return await postImageTask(maskConfig, selectedModel, requestPrompt, [maskPair.image], n, options, maskPair.mask);
         }
-        // Firefly (gpt-image-2 tier-less and 1K/2K/4K, nano-banana) reference edits without a mask →
-        // unified JSON /images/edits with images[]. The multipart form below is left to the channels
+        // Firefly (gpt-image, the Gemini image models) and Midjourney with reference images →
+        // unified JSON with images[]. The multipart form below is left to the channels
         // that are not on the unified contract (OpenAI's own /images/edits).
         if (usesUnifiedImageJson(requestConfig)) {
             return await postImageTask(requestConfig, selectedModel, requestPrompt, await Promise.all(references.map(hostedReferenceUrl)), n, options);
@@ -1780,7 +1481,7 @@ export async function createEditTask(config: AiConfig, prompt: string, reference
         const useAsyncTask = shouldUseAsyncImageTask(requestConfig);
         // Masked (inpaint) edit: the mask is pixel-aligned to the source, so size must follow the source
         // image's real aspect ratio (any ratio, incl. 15:8 / 7:3), ignoring the panel's ratio selection.
-        const requestSize = mask ? await maskEditRequestSize(requestConfig, quality, references[0]) : useAsyncTask ? asyncRequestSize(requestConfig, quality) : resolveRequestSize(quality, config.size);
+        const requestSize = mask ? await maskEditRequestSize(quality, references[0]) : useAsyncTask ? asyncRequestSize(requestConfig, quality) : resolveRequestSize(quality, config.size);
         // Masked edit: source + mask must share format AND dimensions, so build them together as PNG at
         // one size. Otherwise compress each reference independently as before.
         const maskEdit = mask && references[0] ? await prepareMaskEditFiles(await imageToDataUrl(references[0]), mask.dataUrl) : undefined;

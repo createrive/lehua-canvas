@@ -2235,7 +2235,7 @@ function InfiniteCanvasPage() {
             let pendingChildIds: string[] = [];
             setNodes((prev) =>
                 prev.map((node) =>
-                    node.id === nodeId ? { ...node, metadata: { ...node.metadata, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: supportsImageBackground(generationConfig) ? generationConfig.imageBackground : undefined, imageReference: generationConfig.imageReference, imageResolution: generationConfig.imageResolution, imageSeries: generationConfig.imageSeries, imageLayers: generationConfig.imageLayers, count: getGenerationCount(generationConfig.count) } } : node,
+                    node.id === nodeId ? { ...node, metadata: { ...node.metadata, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: supportsImageBackground(generationConfig) ? generationConfig.imageBackground : undefined, imageVersion: generationConfig.imageVersion, imageResolution: generationConfig.imageResolution, imageLayers: generationConfig.imageLayers, count: getGenerationCount(generationConfig.count) } } : node,
                 ),
             );
             if (markSourceStatus) setNodes((prev) => prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, prompt: statusPrompt, status: NODE_STATUS_LOADING, errorDetails: undefined } } : node)));
@@ -2243,11 +2243,11 @@ function InfiniteCanvasPage() {
             try {
                 if (mode === "image") {
                     // Midjourney's configured count is a number of submissions, each producing four
-                    // images — so it needs four target nodes per submission. `count` is the node count
+                    // images (V9's 4K: one) — so it needs four target nodes per submission. `count` is the node count
                     // from here on; `submissionCount` stays in the settings panel's own unit, because
                     // node metadata feeds straight back into config.count (see buildGenerationConfig).
                     const submissionCount = getGenerationCount(generationConfig.count);
-                    const count = imageResultSlotCount(submissionCount, generationConfig.model, generationConfig.imageLayers);
+                    const count = imageResultSlotCount(submissionCount, generationConfig, effectivePrompt);
                     const isConfigNode = sourceNode?.type === CanvasNodeType.Config;
                     const isImageNode = sourceNode?.type === CanvasNodeType.Image;
                     const isEmptyImageNode = isImageNode && !sourceNode?.metadata?.content;
@@ -2356,8 +2356,8 @@ function InfiniteCanvasPage() {
                     };
                     /**
                      * One request per group of target nodes. Every model but Midjourney gets a
-                     * one-node group, so this stays a request per node; Midjourney always renders 4
-                     * images per submission and cannot render fewer, so four nodes share a single
+                     * one-node group, so this stays a request per node; Midjourney renders 4 images
+                     * per submission (V9's 4K excepted) and cannot render fewer, so four nodes share a single
                      * submission instead of paying for four and discarding three images each.
                      */
                     const runImageBatch = async (batch: string[]) => {
@@ -2399,7 +2399,7 @@ function InfiniteCanvasPage() {
                         removeUnusedImageTargets(unused);
                         await Promise.all(batch.slice(0, batch.length - unused.length).map((targetId, offset) => runImageTarget(targetId, images[offset])));
                     };
-                    await Promise.all(imageRequestBatches(targetIds.length, generationConfig.model, generationConfig.imageLayers).map((indexes) => runImageBatch(indexes.map((index) => targetIds[index]))));
+                    await Promise.all(imageRequestBatches(targetIds.length, generationConfig, effectivePrompt).map((indexes) => runImageBatch(indexes.map((index) => targetIds[index]))));
                     if (count > 1) finishGenerationRequest(rootId, controller);
                     if (controller.signal.aborted) {
                         setNodes((prev) => prev.map((node) => (node.id === nodeId && isConfigNode && node.metadata?.status === NODE_STATUS_LOADING ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_IDLE, errorDetails: undefined } } : node)));
@@ -2608,9 +2608,8 @@ function InfiniteCanvasPage() {
                           model: savedImageMetadata.model || effectiveConfig.imageModel || effectiveConfig.model,
                           quality: savedImageMetadata.quality || effectiveConfig.quality,
                           imageBackground: savedImageMetadata.imageBackground || effectiveConfig.imageBackground,
-                          imageReference: savedImageMetadata.imageReference || effectiveConfig.imageReference,
+                          imageVersion: savedImageMetadata.imageVersion || effectiveConfig.imageVersion,
                           imageResolution: savedImageMetadata.imageResolution || effectiveConfig.imageResolution,
-                          imageSeries: savedImageMetadata.imageSeries || effectiveConfig.imageSeries,
                           imageLayers: savedImageMetadata.imageLayers || effectiveConfig.imageLayers,
                           size: savedImageMetadata.size || effectiveConfig.size,
                           count: "1",
@@ -2699,7 +2698,7 @@ function InfiniteCanvasPage() {
                 const imageConfig = NODE_DEFAULT_SIZE[CanvasNodeType.Image];
                 const imageSize = fitNodeSize(uploadedImage.width, uploadedImage.height, imageConfig.width, imageConfig.height);
                 const generationMetadata = savedImageMetadata?.generationType
-                    ? { generationType: savedImageMetadata.generationType, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: supportsImageBackground(generationConfig) ? generationConfig.imageBackground : undefined, imageReference: generationConfig.imageReference, imageResolution: generationConfig.imageResolution, imageSeries: generationConfig.imageSeries, imageLayers: generationConfig.imageLayers, count: savedImageMetadata.count || 1, references: savedImageMetadata.references }
+                    ? { generationType: savedImageMetadata.generationType, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: supportsImageBackground(generationConfig) ? generationConfig.imageBackground : undefined, imageVersion: generationConfig.imageVersion, imageResolution: generationConfig.imageResolution, imageLayers: generationConfig.imageLayers, count: savedImageMetadata.count || 1, references: savedImageMetadata.references }
                     : buildImageGenerationMetadata(useReferenceImages ? "edit" : "generation", generationConfig, 1, retryImages);
                 setNodes((prev) =>
                     prev.map((item) =>
@@ -3430,9 +3429,8 @@ function buildImageGenerationMetadata(type: CanvasImageGenerationType, config: A
         // Only recorded for the models that actually receive it, so the "未抠出透明" badge can't fire on
         // a model whose request never carried a background parameter.
         imageBackground: supportsImageBackground(config) ? config.imageBackground : undefined,
-        imageReference: config.imageReference,
+        imageVersion: config.imageVersion,
         imageResolution: config.imageResolution,
-        imageSeries: config.imageSeries,
         imageLayers: config.imageLayers,
         count,
         references: references.map(referenceUrl).filter((url): url is string => Boolean(url)),
@@ -3554,9 +3552,8 @@ function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | undefine
         model: node?.metadata?.model || defaultModel || (mode === "audio" ? defaultConfig.audioModel : config.model || defaultConfig.model),
         quality: node?.metadata?.quality || config.quality || defaultConfig.quality,
         imageBackground: node?.metadata?.imageBackground || config.imageBackground || defaultConfig.imageBackground,
-        imageReference: node?.metadata?.imageReference || config.imageReference || defaultConfig.imageReference,
+        imageVersion: node?.metadata?.imageVersion || config.imageVersion || defaultConfig.imageVersion,
         imageResolution: node?.metadata?.imageResolution || config.imageResolution || defaultConfig.imageResolution,
-        imageSeries: node?.metadata?.imageSeries || config.imageSeries || defaultConfig.imageSeries,
         imageLayers: node?.metadata?.imageLayers || config.imageLayers || defaultConfig.imageLayers,
         size: node?.metadata?.size || config.size || defaultConfig.size,
         videoSeconds: node?.metadata?.seconds || config.videoSeconds || defaultConfig.videoSeconds,

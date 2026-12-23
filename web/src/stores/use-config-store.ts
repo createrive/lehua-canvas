@@ -42,12 +42,10 @@ export type AiConfig = {
     audioModels: string[];
     quality: string;
     imageBackground: string;
-    /** Midjourney only: what role its reference images play (image | style | edit | moodboard). */
-    imageReference: string;
-    /** The resolution tier (1K / 2K / 4K) for models whose one name serves all three: 怪兽AI's gpt-image-2.5, gemini-nano-banana-2.1, 沧源 gpt-image-2-x / gpt-image-2.5-x. */
+    /** Midjourney 的版本：9 | 8.2 | 7。 */
+    imageVersion: string;
+    /** The resolution tier (1K / 2K / 4K) for models whose one name serves several: gpt-image, the Gemini image models and Midjourney. */
     imageResolution: string;
-    /** 沧源的聚合模型 gpt-image-2.5-x 用：产品线 flare | sunburst。 */
-    imageSeries: string;
     /** 沧源的 gemini-nano-banana-3 拆图：0 不拆，1–6 为最多层数。 */
     imageLayers: string;
     size: string;
@@ -109,9 +107,8 @@ export const defaultConfig: AiConfig = {
     audioModels: ["default::gpt-4o-mini-tts"],
     quality: "auto",
     imageBackground: "auto",
-    imageReference: "image",
+    imageVersion: "8.2",
     imageResolution: "4K",
-    imageSeries: "sunburst",
     imageLayers: "0",
     size: "1:1",
     count: "1",
@@ -290,9 +287,8 @@ export const useConfigStore = create<ConfigStore>()(
                         videoGenerateAudio: config.videoGenerateAudio || "true",
                         videoWatermark: config.videoWatermark || "false",
                         imageBackground: config.imageBackground || defaultConfig.imageBackground,
-                        imageReference: config.imageReference || defaultConfig.imageReference,
+                        imageVersion: config.imageVersion || defaultConfig.imageVersion,
                         imageResolution: config.imageResolution || defaultConfig.imageResolution,
-                        imageSeries: config.imageSeries || defaultConfig.imageSeries,
                         imageLayers: config.imageLayers || defaultConfig.imageLayers,
                         canvasImageCount: config.canvasImageCount || "3",
                         imageModels: Array.isArray(persistedConfig.imageModels) ? normalizeModelList(config.imageModels, channels) : filterModelsByCapability(models, "image"),
@@ -349,7 +345,6 @@ export function decodeChannelModel(value: string) {
 
 const MODEL_PLAZA_NAMES: Record<string, string> = {
     "cy-img1-gpt-image-2": "gpt-image-2",
-    "cy-img2-gpt-image-2-4k": "gpt-image-2-4k",
 };
 
 export function modelOptionName(value: string) {
