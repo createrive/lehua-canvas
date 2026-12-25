@@ -42,7 +42,7 @@
 
 | 没圈的外围也熄灯了 | 定稿：外围照常亮着 |
 | :-: | :-: |
-| ![改坏的一版：七座平台全部熄灯](web/src/pages/case/images/draft-spill.webp) | ![定稿：只有中央平台熄灯](web/src/pages/case/images/resist.webp) |
+| <img src="web/src/pages/case/images/draft-spill.webp" width="400" alt="改坏的一版：七座平台全部熄灯"> | <img src="web/src/pages/case/images/resist.webp" width="400" alt="定稿：只有中央平台熄灯"> |
 
 原因是模型每次都会把整张图重画一遍，圈选对它只是提示。所以我改了网站：出图后，没圈的地方自动换回原图；不支持局部编辑的模型，不再出现在列表里。
 
