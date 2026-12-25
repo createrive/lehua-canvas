@@ -142,4 +142,4 @@ npm run build           # 检查类型并构建
 
 ## 许可证
 
-基于 basketikun 的 infinite-canvas 二次开发（2026 年 7 月起，改动见[更新日志](CHANGELOG.md)），遵循 [AGPL-3.0](LICENSE)。
+画布底座来自 basketikun 的 infinite-canvas，在此基础上[修改](CHANGELOG.md)，遵循 [AGPL-3.0](LICENSE)。
