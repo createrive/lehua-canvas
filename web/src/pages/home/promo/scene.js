@@ -1,7 +1,7 @@
 // 首页宣传动画总装：画面是时间 t 的纯函数，首页实时播放和逐帧导出 mp4 共用这一份代码。
 // images 以展示图短名（hero-12、wall-05…）为键，由调用方从 showcase-manifest.json 加载好传进来。
 // 80 BPM、一拍 0.75s，四幕各 16 拍（12 秒），共 48 秒；每幕导出自己的音效时间点给配乐对拍。
-import { BPM, BEAT, BEATS, DURATION, W, H, C, clamp, seg, eio, rng, createKit } from "./lib.js";
+import { BPM, BEAT, BEATS, DURATION, W, H, C, clamp, seg, rng, createKit } from "./lib.js";
 import * as act1 from "./act1.js";
 import * as act2 from "./act2.js";
 import * as act3 from "./act3.js";
@@ -84,7 +84,11 @@ export function createScene(ctx, images) {
         if (rays > 0) {
             ctx.save();
             ctx.globalCompositeOperation = "screen";
-            [[0.62, 2600, 260, "rgba(190,170,255,A)"], [0.8, 2400, 180, "rgba(255,200,160,A)"], [0.98, 2200, 320, "rgba(170,150,255,A)"]].forEach(([ang, len, wid, color], i) => {
+            [
+                [0.62, 2600, 260, "rgba(190,170,255,A)"],
+                [0.8, 2400, 180, "rgba(255,200,160,A)"],
+                [0.98, 2200, 320, "rgba(170,150,255,A)"],
+            ].forEach(([ang, len, wid, color], i) => {
                 ctx.save();
                 ctx.translate(-260, -320);
                 ctx.rotate(ang + Math.sin(t * 0.25 + i * 2) * 0.03);

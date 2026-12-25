@@ -2,6 +2,8 @@
   "name": "lehua-canvas-agent",
   "private": true,
   "version": "0.1.0",
+  "description": "让本机的 Codex 或 Claude Code 操作乐画画布",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -22,7 +24,7 @@
     "@modelcontextprotocol/sdk": "^1.12.1",
     "@openai/codex": "^0.139.0",
     "express": "^5.1.0",
-    "zod": "^3.25.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",

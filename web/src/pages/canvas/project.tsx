@@ -4,7 +4,19 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { BookOpen, Bot, Home, ImageIcon, Images, List, Menu, Music2, Plus, Redo2, Settings2, Trash2, Undo2, Upload, Video, X } from "lucide-react";
 import { saveAs } from "file-saver";
 
-import { createEditTask, createGenerationTask, hidesUnusedImageSlots, imageRequestBatches, imageResultSlotCount, pollImageTask, requestEdit, requestGeneration, requestImageQuestion, supportsImageBackground, type ImageGenerationTask } from "@/services/api/image";
+import {
+    createEditTask,
+    createGenerationTask,
+    hidesUnusedImageSlots,
+    imageRequestBatches,
+    imageResultSlotCount,
+    pollImageTask,
+    requestEdit,
+    requestGeneration,
+    requestImageQuestion,
+    supportsImageBackground,
+    type ImageGenerationTask,
+} from "@/services/api/image";
 import { requestAudioGeneration, storeGeneratedAudio } from "@/services/api/audio";
 import { requestVideoGeneration, storeGeneratedVideo } from "@/services/api/video";
 import { defaultConfig, type AiConfig, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
@@ -62,7 +74,6 @@ import {
     type ViewportTransform,
 } from "@/types/canvas";
 import type { ReferenceImage } from "@/types/image";
-import type { ReferenceAudio } from "@/types/media";
 
 type CanvasClipboard = {
     nodes: CanvasNodeData[];
@@ -301,7 +312,6 @@ function CanvasWorkspace() {
         initialSelectedNodes: [],
     });
 
-    const config = useConfigStore((state) => state.config);
     const effectiveConfig = useEffectiveConfig();
     const configHydrated = useConfigStore((state) => state.hydrated);
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
@@ -429,18 +439,18 @@ function CanvasWorkspace() {
     // 只翻还在转的节点：一个批次里另一路请求可能已经把根节点填成功了，别把它标回错误。
     const markImageTargetsFailed = useCallback((targetIds: string[], errorDetails: string, keepTask = false) => {
         setNodes((prev) =>
-            prev.map((node) =>
-                targetIds.includes(node.id) && node.metadata?.status === NODE_STATUS_LOADING
-                    ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_ERROR, errorDetails, ...(keepTask ? {} : { pendingTask: undefined }) } }
-                    : node,
-            ),
+            prev.map((node) => (targetIds.includes(node.id) && node.metadata?.status === NODE_STATUS_LOADING ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_ERROR, errorDetails, ...(keepTask ? {} : { pendingTask: undefined }) } } : node)),
         );
     }, []);
 
     /** nano-banana-3 拆图按最多层数 +1 预留了节点，没交付的那几层直接移除，不标失败。调用前先把它们的请求登记清掉。 */
     const removeUnusedImageTargets = useCallback((targetIds: string[]) => {
         if (!targetIds.length) return;
-        setNodes((prev) => prev.filter((node) => !targetIds.includes(node.id)).map((node) => (node.metadata?.batchChildIds?.some((id) => targetIds.includes(id)) ? { ...node, metadata: { ...node.metadata, batchChildIds: node.metadata.batchChildIds.filter((id) => !targetIds.includes(id)) } } : node)));
+        setNodes((prev) =>
+            prev
+                .filter((node) => !targetIds.includes(node.id))
+                .map((node) => (node.metadata?.batchChildIds?.some((id) => targetIds.includes(id)) ? { ...node, metadata: { ...node.metadata, batchChildIds: node.metadata.batchChildIds.filter((id) => !targetIds.includes(id)) } } : node)),
+        );
         setConnections((prev) => prev.filter((conn) => !targetIds.includes(conn.toNodeId)));
     }, []);
 
@@ -489,7 +499,9 @@ function CanvasWorkspace() {
         });
         setRunningNodeId((current) => (current === runningId ? null : current));
         if (!affectedNodeIds.size) return;
-        setNodes((prev) => prev.map((node) => (affectedNodeIds.has(node.id) && node.metadata?.status === NODE_STATUS_LOADING ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_IDLE, errorDetails: undefined, pendingTask: undefined } } : node)));
+        setNodes((prev) =>
+            prev.map((node) => (affectedNodeIds.has(node.id) && node.metadata?.status === NODE_STATUS_LOADING ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_IDLE, errorDetails: undefined, pendingTask: undefined } } : node)),
+        );
     }, []);
 
     const confirmStopGeneration = useCallback(
@@ -682,7 +694,10 @@ function CanvasWorkspace() {
     }, [activeChatId, backgroundMode, chatSessions, connections, nodes, projectId, projectLoaded, showImageInfo, updateProject]);
 
     // 生成中别让用户一不小心刷掉：同步渠道、Gemini、文本、语音这些路径拿不到任务句柄，刷新就是白花钱。
-    useUnloadGuard(useCallback(() => generationRequestsRef.current.size > 0, []), flushCanvasStore);
+    useUnloadGuard(
+        useCallback(() => generationRequestsRef.current.size > 0, []),
+        flushCanvasStore,
+    );
 
     // 必须排在上面那个保存 effect 后面：它先把新节点交给 store，这里才有东西可以冲刷。
     // 任务句柄要是卡在 400ms 节流里没写下去，这段时间内刷新就等于白花钱。
@@ -2237,7 +2252,22 @@ function CanvasWorkspace() {
             let pendingChildIds: string[] = [];
             setNodes((prev) =>
                 prev.map((node) =>
-                    node.id === nodeId ? { ...node, metadata: { ...node.metadata, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: supportsImageBackground(generationConfig) ? generationConfig.imageBackground : undefined, imageVersion: generationConfig.imageVersion, imageResolution: generationConfig.imageResolution, imageLayers: generationConfig.imageLayers, count: getGenerationCount(generationConfig.count) } } : node,
+                    node.id === nodeId
+                        ? {
+                              ...node,
+                              metadata: {
+                                  ...node.metadata,
+                                  model: generationConfig.model,
+                                  size: generationConfig.size,
+                                  quality: generationConfig.quality,
+                                  imageBackground: supportsImageBackground(generationConfig) ? generationConfig.imageBackground : undefined,
+                                  imageVersion: generationConfig.imageVersion,
+                                  imageResolution: generationConfig.imageResolution,
+                                  imageLayers: generationConfig.imageLayers,
+                                  count: getGenerationCount(generationConfig.count),
+                              },
+                          }
+                        : node,
                 ),
             );
             if (markSourceStatus) setNodes((prev) => prev.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, prompt: statusPrompt, status: NODE_STATUS_LOADING, errorDetails: undefined } } : node)));
@@ -2703,7 +2733,18 @@ function CanvasWorkspace() {
                 const imageConfig = NODE_DEFAULT_SIZE[CanvasNodeType.Image];
                 const imageSize = fitNodeSize(uploadedImage.width, uploadedImage.height, imageConfig.width, imageConfig.height);
                 const generationMetadata = savedImageMetadata?.generationType
-                    ? { generationType: savedImageMetadata.generationType, model: generationConfig.model, size: generationConfig.size, quality: generationConfig.quality, imageBackground: supportsImageBackground(generationConfig) ? generationConfig.imageBackground : undefined, imageVersion: generationConfig.imageVersion, imageResolution: generationConfig.imageResolution, imageLayers: generationConfig.imageLayers, count: savedImageMetadata.count || 1, references: savedImageMetadata.references }
+                    ? {
+                          generationType: savedImageMetadata.generationType,
+                          model: generationConfig.model,
+                          size: generationConfig.size,
+                          quality: generationConfig.quality,
+                          imageBackground: supportsImageBackground(generationConfig) ? generationConfig.imageBackground : undefined,
+                          imageVersion: generationConfig.imageVersion,
+                          imageResolution: generationConfig.imageResolution,
+                          imageLayers: generationConfig.imageLayers,
+                          count: savedImageMetadata.count || 1,
+                          references: savedImageMetadata.references,
+                      }
                     : buildImageGenerationMetadata(useReferenceImages ? "edit" : "generation", generationConfig, 1, retryImages);
                 setNodes((prev) =>
                     prev.map((item) =>
@@ -3136,7 +3177,13 @@ function CanvasWorkspace() {
                 {cropNode?.metadata?.content ? <CanvasNodeCropDialog dataUrl={cropNode.metadata.content} open={Boolean(cropNode)} onClose={() => setCropNodeId(null)} onConfirm={(crop) => void cropImageNode(cropNode!, crop)} /> : null}
 
                 {maskEditNode?.metadata?.content ? (
-                    <CanvasNodeMaskEditDialog dataUrl={maskEditNode.metadata.content} open={Boolean(maskEditNode)} sourceModel={maskEditNode.metadata?.model} onClose={() => setMaskEditNodeId(null)} onConfirm={(payload) => void maskEditImageNode(maskEditNode!, payload)} />
+                    <CanvasNodeMaskEditDialog
+                        dataUrl={maskEditNode.metadata.content}
+                        open={Boolean(maskEditNode)}
+                        sourceModel={maskEditNode.metadata?.model}
+                        onClose={() => setMaskEditNodeId(null)}
+                        onConfirm={(payload) => void maskEditImageNode(maskEditNode!, payload)}
+                    />
                 ) : null}
 
                 {splitNode?.metadata?.content ? <CanvasNodeSplitDialog dataUrl={splitNode.metadata.content} open={Boolean(splitNode)} onClose={() => setSplitNodeId(null)} onConfirm={(params) => void splitImageNode(splitNode!, params)} /> : null}

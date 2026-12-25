@@ -18,7 +18,13 @@ const SKETCH = (() => {
         ["nav", rectPath(24, 46, 732, 28)],
         ["hero", rectPath(40, 98, 130, 22)],
         ["hero", squig(40, 290, 168, 12)],
-        ["hero", [[40, 226], [250, 226]]],
+        [
+            "hero",
+            [
+                [40, 226],
+                [250, 226],
+            ],
+        ],
         ["btn", rectPath(40, 300, 128, 40)],
         ["btn", rectPath(180, 300, 118, 40)],
         ["canvas", rectPath(410, 100, 340, 340)],
@@ -68,17 +74,94 @@ const TOKENS = [
     ["<Features />", "feat", [180, 400]],
 ];
 const LINES = [
-    [16, [["> ", C.orange], ["一起做个画布网站吧", "#fff"]]],
-    [19.6, [["● ", C.orange], ["好的，照着草图搭首页", "#fff"]]],
-    [20.0, [["  <", C.muted], ["Nav", C.violetSoft], [" />", C.muted]]],
-    [20.5, [["  <", C.muted], ["Hero ", C.violetSoft], ["title", C.orange], ["=", C.muted], ['"乐画"', "#9fe0a0"], [" />", C.muted]]],
-    [21.0, [["  <", C.muted], ["Button", C.violetSoft], [">开始创作</", "#fff"], ["Button", C.violetSoft], [">", C.muted]]],
-    [21.5, [["  <", C.muted], ["Canvas ", C.violetSoft], ["nodes", C.orange], ["={works} />", C.muted]]],
-    [23.0, [["  <", C.muted], ["Features", C.violetSoft], [" />", C.muted]]],
-    [23.6, [["✓ ", C.ok], ["首页搭好了", C.ok]]],
-    [24.3, [["✗ ", "#ff6b6b"], ["有只虫子溜进来了！", "#ff9b9b"]]],
-    [27.3, [["✓ ", C.ok], ["抓到了，已修复", C.ok]]],
-    [28.1, [["✓ ", C.ok], ["已上线 → canvas.lehua.chat", C.ok]]],
+    [
+        16,
+        [
+            ["> ", C.orange],
+            ["一起做个画布网站吧", "#fff"],
+        ],
+    ],
+    [
+        19.6,
+        [
+            ["● ", C.orange],
+            ["好的，照着草图搭首页", "#fff"],
+        ],
+    ],
+    [
+        20.0,
+        [
+            ["  <", C.muted],
+            ["Nav", C.violetSoft],
+            [" />", C.muted],
+        ],
+    ],
+    [
+        20.5,
+        [
+            ["  <", C.muted],
+            ["Hero ", C.violetSoft],
+            ["title", C.orange],
+            ["=", C.muted],
+            ['"乐画"', "#9fe0a0"],
+            [" />", C.muted],
+        ],
+    ],
+    [
+        21.0,
+        [
+            ["  <", C.muted],
+            ["Button", C.violetSoft],
+            [">开始创作</", "#fff"],
+            ["Button", C.violetSoft],
+            [">", C.muted],
+        ],
+    ],
+    [
+        21.5,
+        [
+            ["  <", C.muted],
+            ["Canvas ", C.violetSoft],
+            ["nodes", C.orange],
+            ["={works} />", C.muted],
+        ],
+    ],
+    [
+        23.0,
+        [
+            ["  <", C.muted],
+            ["Features", C.violetSoft],
+            [" />", C.muted],
+        ],
+    ],
+    [
+        23.6,
+        [
+            ["✓ ", C.ok],
+            ["首页搭好了", C.ok],
+        ],
+    ],
+    [
+        24.3,
+        [
+            ["✗ ", "#ff6b6b"],
+            ["有只虫子溜进来了！", "#ff9b9b"],
+        ],
+    ],
+    [
+        27.3,
+        [
+            ["✓ ", C.ok],
+            ["抓到了，已修复", C.ok],
+        ],
+    ],
+    [
+        28.1,
+        [
+            ["✓ ", C.ok],
+            ["已上线 → canvas.lehua.chat", C.ok],
+        ],
+    ],
 ];
 
 // ---------- 角色轨道 ----------
@@ -262,7 +345,7 @@ export function create(kit) {
     function btnTilt(b) {
         return 0.2 * eout(seg(b, 24.5, 24.65)) * (1 - eback(seg(b, 27.35, 27.7))) + Math.sin(b * 30) * 0.02 * (b > 24.5 && b < 27.35);
     }
-    function drawSite(b, ww, hh) {
+    function drawSite(b, ww) {
         const glitch = b > 24.85 && b < 27.35;
         const gr = rng(Math.floor(b * 24));
         // 导航
@@ -492,7 +575,11 @@ export function create(kit) {
             let hx = 32;
             ctx.font = `500 24px ${MONO}`;
             ctx.textBaseline = "middle";
-            for (const [s, color] of [["~/lehua-canvas ", C.violetSoft], ["$ ", C.muted], ["claude", "#fff"]]) {
+            for (const [s, color] of [
+                ["~/lehua-canvas ", C.violetSoft],
+                ["$ ", C.muted],
+                ["claude", "#fff"],
+            ]) {
                 ctx.fillStyle = color;
                 ctx.fillText(s, hx, 78);
                 hx += ctx.measureText(s).width;
@@ -557,7 +644,7 @@ export function create(kit) {
     // ---------- 代码块飞行 ----------
     function drawTokens(b) {
         const T = T2(b);
-        TOKENS.forEach(([label, g, [lx, ly]], i) => {
+        TOKENS.forEach(([label, g, [lx, ly]]) => {
             const end = COMP[g];
             const k = seg(b, end - 0.5, end);
             if (k <= 0 || k >= 1) return;

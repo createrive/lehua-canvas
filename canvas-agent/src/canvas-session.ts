@@ -104,7 +104,7 @@ export class CanvasSession {
         }
         if (tool === "canvas_update_node_text") {
             const data = input as { id: string; text: string; title?: string };
-            input = { ops: [{ type: "update_node", id: data.id, patch: { ...(data.title ? { title: data.title } : {}) }, metadata: { content: data.text, status: "success" } }] };
+            input = { ops: [{ type: "update_node", id: data.id, patch: data.title ? { title: data.title } : {}, metadata: { content: data.text, status: "success" } }] };
             tool = "canvas_apply_ops";
         }
         if (tool === "canvas_move_nodes") {

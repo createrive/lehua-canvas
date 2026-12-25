@@ -85,7 +85,7 @@ export const ImageReferenceMentionTextarea = forwardRef<ImageReferenceMentionHan
     const showOverlay = references.length > 0 && !hasSelection;
     const fieldClass = `${FIELD_CLASS} ${className || ""}`;
     // 正文透明、由高亮层来显示，所以光标颜色必须单独给一个实色：currentColor 会跟着一起变透明。
-    const mergedStyle: CSSProperties = { ...(style || {}), ...(showOverlay ? { color: "transparent" } : {}) };
+    const mergedStyle: CSSProperties = { ...style, ...(showOverlay ? { color: "transparent" } : {}) };
 
     return (
         <div className="relative">

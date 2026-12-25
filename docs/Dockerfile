@@ -1,12 +1,12 @@
-FROM oven/bun:1.3.13 AS docs-build
+FROM node:22-bookworm-slim AS docs-build
 
 WORKDIR /app
-COPY docs/package.json docs/bun.lock ./
-RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile --ignore-scripts --cache-dir=/root/.bun/install/cache
+COPY docs/package.json docs/package-lock.json ./
+RUN npm ci --ignore-scripts
 COPY docs ./
 COPY CHANGELOG.md /CHANGELOG.md
-RUN bun run postinstall
-RUN bun run build
+RUN npm run postinstall
+RUN npm run build
 
 FROM node:22-bookworm-slim
 

@@ -20,7 +20,18 @@ import { modelOptionLabel, useConfigStore, useEffectiveConfig, type AiConfig } f
 import { useThemeStore } from "@/stores/use-theme-store";
 import { nanoid } from "nanoid";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
-import { createEditTask, createGenerationTask, hidesUnusedImageSlots, imageRequestBatches, imageResultSlotCount, imageTaskTimeoutMessage, pollImageTask, supportsImageBackground, type GeneratedImageItem, type ImageGenerationTask } from "@/services/api/image";
+import {
+    createEditTask,
+    createGenerationTask,
+    hidesUnusedImageSlots,
+    imageRequestBatches,
+    imageResultSlotCount,
+    imageTaskTimeoutMessage,
+    pollImageTask,
+    supportsImageBackground,
+    type GeneratedImageItem,
+    type ImageGenerationTask,
+} from "@/services/api/image";
 import { useUnloadGuard } from "@/hooks/use-unload-guard";
 import { deleteDemoImageLog } from "@/services/api/image-sync";
 import { deleteStoredImages, fetchImageBlob, getImageBlob, storeGeneratedImage, uploadImage } from "@/services/image-storage";
@@ -85,7 +96,6 @@ type GenerationLogConfig = Pick<AiConfig, "model" | "imageModel" | "quality" | "
 
 type UpdateAiConfig = <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
 
-const LOG_STORE_KEY = `${STORAGE_NAME}:image_generation_logs`;
 // 记录列表一次只渲染这么多条，每天上百条记录全铺出来，光列表小图就够卡。
 const LOG_PAGE_SIZE = 50;
 const RESULT_ACTION_BUTTON_CLASS = "min-w-0 px-1.5 [&_.ant-btn-icon]:shrink-0 [&>span:last-child]:min-w-0 [&>span:last-child]:truncate";
@@ -263,9 +273,7 @@ export default function ImagePage() {
         setStartedAt(batchStartedAt);
 
         const batches = imageRequestBatches(resultSlotCount, snapshot.config, snapshot.text);
-        const created = await Promise.allSettled(
-            batches.map(() => (snapshot.references.length ? createEditTask(snapshot.config, snapshot.text, snapshot.references) : createGenerationTask(snapshot.config, snapshot.text))),
-        );
+        const created = await Promise.allSettled(batches.map(() => (snapshot.references.length ? createEditTask(snapshot.config, snapshot.text, snapshot.references) : createGenerationTask(snapshot.config, snapshot.text))));
 
         const tasks: GenerationLogTask[] = [];
         const readyImages: GeneratedImage[] = [];
@@ -332,7 +340,17 @@ export default function ImagePage() {
                     return null;
                 }
                 const stored = await storeGeneratedImage(image.dataUrl);
-                const nextImage: GeneratedImage = { id: image.id, dataUrl: stored.url, storageKey: stored.storageKey, durationMs, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType, requestedBackground: supportsImageBackground(snapshot.config) ? snapshot.config.imageBackground : undefined };
+                const nextImage: GeneratedImage = {
+                    id: image.id,
+                    dataUrl: stored.url,
+                    storageKey: stored.storageKey,
+                    durationMs,
+                    width: stored.width,
+                    height: stored.height,
+                    bytes: stored.bytes,
+                    mimeType: stored.mimeType,
+                    requestedBackground: supportsImageBackground(snapshot.config) ? snapshot.config.imageBackground : undefined,
+                };
                 setResults((value) => updateResultAt(value, slotIndex, { status: "success", image: nextImage }));
                 return nextImage;
             }),
@@ -567,7 +585,11 @@ export default function ImagePage() {
         if (log.config.imageLayers) updateConfig("imageLayers", log.config.imageLayers);
         if (log.config.size) updateConfig("size", log.config.size);
         if (log.config.count) updateConfig("count", log.config.count);
-        const images: GenerationResult[] = log.images.map((image) => ({ id: image.id, status: "success", image: { ...image, requestedBackground: image.requestedBackground || (supportsImageBackground(config, log.config.imageModel || log.model) ? log.config.imageBackground : undefined) } }));
+        const images: GenerationResult[] = log.images.map((image) => ({
+            id: image.id,
+            status: "success",
+            image: { ...image, requestedBackground: image.requestedBackground || (supportsImageBackground(config, log.config.imageModel || log.model) ? log.config.imageBackground : undefined) },
+        }));
         // 还在生成中的记录：把没回来的位置留成转圈，轮询结束时会自己填上。
         setResults(log.status === "生成中" ? [...images, ...Array.from({ length: Math.max(0, log.imageCount - images.length) }, () => ({ id: nanoid(), status: "pending" as const }))] : images);
     };

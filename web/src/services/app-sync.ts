@@ -373,7 +373,7 @@ function waitForHydration<T extends { hydrated: boolean }>(store: { getState: ()
 }
 
 async function runWithConcurrency<T, R>(items: T[], limit: number, worker: (item: T, index: number) => Promise<R>) {
-    const results = new Array<R>(items.length);
+    const results = Array.from<R>({ length: items.length });
     let nextIndex = 0;
     await Promise.all(
         Array.from({ length: Math.min(limit, items.length) }, async () => {

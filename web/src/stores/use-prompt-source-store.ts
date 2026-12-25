@@ -36,9 +36,7 @@ export const usePromptSourceStore = create<PromptSourceStore>()(
             addSource: () => createPromptSource(),
             saveSource: (source) =>
                 set((state) => ({
-                    sources: state.sources.some((item) => item.id === source.id)
-                        ? state.sources.map((item) => (item.id === source.id && !item.builtIn ? createPromptSource(source) : item))
-                        : [...state.sources, createPromptSource(source)],
+                    sources: state.sources.some((item) => item.id === source.id) ? state.sources.map((item) => (item.id === source.id && !item.builtIn ? createPromptSource(source) : item)) : [...state.sources, createPromptSource(source)],
                 })),
             removeSource: (id) => set((state) => ({ sources: state.sources.filter((item) => item.id !== id || item.builtIn) })),
             toggleSource: (id, enabled) => set((state) => ({ sources: state.sources.map((item) => (item.id === id ? { ...item, enabled } : item)) })),
@@ -53,7 +51,7 @@ export const usePromptSourceStore = create<PromptSourceStore>()(
                 const enabledById = new Map(savedSources.map((source) => [source.id, source.enabled]));
                 const builtIn = DEFAULT_PROMPT_SOURCES.map((source) => ({ ...source, enabled: enabledById.get(source.id) ?? source.enabled }));
                 const custom = savedSources.filter((source) => !source.builtIn).map((source) => createPromptSource(source));
-                return { ...current, sources: [...builtIn, ...custom], schedule: { ...defaultSchedule, ...(persistedState.schedule || {}) } };
+                return { ...current, sources: [...builtIn, ...custom], schedule: { ...defaultSchedule, ...persistedState.schedule } };
             },
         },
     ),

@@ -22,7 +22,10 @@ type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "onChange" | "val
     showReferenceTray?: boolean;
 };
 
-export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Props>(function CanvasResourceMentionTextarea({ value, references, onChange, onSubmit, onKeyDown, className, containerClassName, style, highlightLabels = true, showReferenceTray = false, ...props }, forwardedRef) {
+export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Props>(function CanvasResourceMentionTextarea(
+    { value, references, onChange, onSubmit, onKeyDown, className, containerClassName, style, highlightLabels = true, showReferenceTray = false, ...props },
+    forwardedRef,
+) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     const overlayRef = useRef<HTMLDivElement | null>(null);
@@ -105,7 +108,7 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
 
     const showOverlay = Boolean(activeLabels.length && !hasSelection);
     const mergedStyle = {
-        ...(style || {}),
+        ...style,
         color: showOverlay ? "transparent" : style?.color,
         caretColor: style?.color || theme.node.text,
         cursor: "text",
@@ -117,85 +120,85 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         <div className={`relative flex h-full w-full flex-col ${containerClassName || ""}`}>
             {showReferenceTray && activeReferences.length ? <ReferenceTray references={activeReferences} theme={theme} onSelect={insertReferenceAtCursor} /> : null}
             <div className="relative min-h-0 flex-1">
-            {showOverlay ? (
-                <div ref={overlayRef} className={`${className || ""} pointer-events-none absolute inset-0 z-0 overflow-hidden whitespace-pre-wrap break-words`} style={{ ...style, color: theme.node.text }}>
-                    <MentionHighlightText value={value || props.placeholder?.toString() || ""} labels={activeLabels} placeholder={!value} />
-                </div>
-            ) : null}
-            <textarea
-                {...props}
-                // 上面那层已经在画 placeholder 了。两层各画一份、换行宽度又不完全一致，叠出来就是残影。
-                placeholder={showOverlay ? undefined : props.placeholder}
-                aria-placeholder={props.placeholder}
-                ref={(node) => {
-                    textareaRef.current = node;
-                    if (typeof forwardedRef === "function") forwardedRef(node);
-                    else if (forwardedRef) forwardedRef.current = node;
-                }}
-                value={value}
-                className={`${className || ""} relative z-10`}
-                style={mergedStyle}
-                onChange={(event) => {
-                    const next = event.target.value;
-                    onChange(next);
-                    syncMention(next, event.target.selectionStart);
-                    requestAnimationFrame(() => {
-                        syncOverlayScroll();
+                {showOverlay ? (
+                    <div ref={overlayRef} className={`${className || ""} pointer-events-none absolute inset-0 z-0 overflow-hidden whitespace-pre-wrap break-words`} style={{ ...style, color: theme.node.text }}>
+                        <MentionHighlightText value={value || props.placeholder?.toString() || ""} labels={activeLabels} placeholder={!value} />
+                    </div>
+                ) : null}
+                <textarea
+                    {...props}
+                    // 上面那层已经在画 placeholder 了。两层各画一份、换行宽度又不完全一致，叠出来就是残影。
+                    placeholder={showOverlay ? undefined : props.placeholder}
+                    aria-placeholder={props.placeholder}
+                    ref={(node) => {
+                        textareaRef.current = node;
+                        if (typeof forwardedRef === "function") forwardedRef(node);
+                        else if (forwardedRef) forwardedRef.current = node;
+                    }}
+                    value={value}
+                    className={`${className || ""} relative z-10`}
+                    style={mergedStyle}
+                    onChange={(event) => {
+                        const next = event.target.value;
+                        onChange(next);
+                        syncMention(next, event.target.selectionStart);
+                        requestAnimationFrame(() => {
+                            syncOverlayScroll();
+                            updateSelectionState();
+                        });
+                    }}
+                    onSelect={(event) => {
                         updateSelectionState();
-                    });
-                }}
-                onSelect={(event) => {
-                    updateSelectionState();
-                    props.onSelect?.(event);
-                }}
-                onKeyUp={(event) => {
-                    updateSelectionState();
-                    props.onKeyUp?.(event);
-                }}
-                onPointerUp={(event) => {
-                    updateSelectionState();
-                    props.onPointerUp?.(event);
-                }}
-                onKeyDown={(event) => {
-                    if (mention && candidates.length) {
-                        if (event.key === "ArrowDown") {
+                        props.onSelect?.(event);
+                    }}
+                    onKeyUp={(event) => {
+                        updateSelectionState();
+                        props.onKeyUp?.(event);
+                    }}
+                    onPointerUp={(event) => {
+                        updateSelectionState();
+                        props.onPointerUp?.(event);
+                    }}
+                    onKeyDown={(event) => {
+                        if (mention && candidates.length) {
+                            if (event.key === "ArrowDown") {
+                                event.preventDefault();
+                                setActiveIndex((index) => (index + 1) % candidates.length);
+                                return;
+                            }
+                            if (event.key === "ArrowUp") {
+                                event.preventDefault();
+                                setActiveIndex((index) => (index - 1 + candidates.length) % candidates.length);
+                                return;
+                            }
+                            if (event.key === "Enter") {
+                                event.preventDefault();
+                                insertReference(candidates[Math.min(activeIndex, candidates.length - 1)]);
+                                return;
+                            }
+                            if (event.key === "Escape") {
+                                event.preventDefault();
+                                closeMention();
+                                return;
+                            }
+                        }
+                        if (event.key === "Enter" && onSubmit && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
                             event.preventDefault();
-                            setActiveIndex((index) => (index + 1) % candidates.length);
+                            onSubmit();
                             return;
                         }
-                        if (event.key === "ArrowUp") {
-                            event.preventDefault();
-                            setActiveIndex((index) => (index - 1 + candidates.length) % candidates.length);
-                            return;
-                        }
-                        if (event.key === "Enter") {
-                            event.preventDefault();
-                            insertReference(candidates[Math.min(activeIndex, candidates.length - 1)]);
-                            return;
-                        }
-                        if (event.key === "Escape") {
-                            event.preventDefault();
-                            closeMention();
-                            return;
-                        }
-                    }
-                    if (event.key === "Enter" && onSubmit && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-                        event.preventDefault();
-                        onSubmit();
-                        return;
-                    }
-                    onKeyDown?.(event);
-                }}
-                onScroll={(event) => {
-                    syncOverlayScroll();
-                    props.onScroll?.(event);
-                }}
-                onBlur={(event) => {
-                    setHasSelection(false);
-                    window.setTimeout(closeMention, 120);
-                    props.onBlur?.(event);
-                }}
-            />
+                        onKeyDown?.(event);
+                    }}
+                    onScroll={(event) => {
+                        syncOverlayScroll();
+                        props.onScroll?.(event);
+                    }}
+                    onBlur={(event) => {
+                        setHasSelection(false);
+                        window.setTimeout(closeMention, 120);
+                        props.onBlur?.(event);
+                    }}
+                />
             </div>
             {menu}
         </div>
@@ -245,7 +248,19 @@ function MentionHighlightText({ value, labels, placeholder }: { value: string; l
     );
 }
 
-function MentionMenu({ textarea, references, activeIndex, theme, onSelect }: { textarea: HTMLTextAreaElement; references: CanvasResourceReference[]; activeIndex: number; theme: (typeof canvasThemes)[keyof typeof canvasThemes]; onSelect: (reference: CanvasResourceReference) => void }) {
+function MentionMenu({
+    textarea,
+    references,
+    activeIndex,
+    theme,
+    onSelect,
+}: {
+    textarea: HTMLTextAreaElement;
+    references: CanvasResourceReference[];
+    activeIndex: number;
+    theme: (typeof canvasThemes)[keyof typeof canvasThemes];
+    onSelect: (reference: CanvasResourceReference) => void;
+}) {
     const selectedRef = useRef(false);
     const rect = textarea.getBoundingClientRect();
     const boundary = textarea.closest(".ant-modal-content")?.getBoundingClientRect() || { left: 8, top: 8, right: window.innerWidth - 8, bottom: window.innerHeight - 8 };

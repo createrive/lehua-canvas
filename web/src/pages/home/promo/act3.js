@@ -1,7 +1,7 @@
 // 第三幕 · 第一张图（第 32-48 拍，24-36 秒）
 // 扎进网站的画布 → 你输入第一个想法 → 几千颗像素粒子从小螃蟹身上飞出，在空中拼成那张画
 // → 快节奏连出多张作品（它生成、你连线）→ 卡片歪倒、一起扶正 → 它比心，你也画一颗心，两颗心合成一颗。
-import { C, FONT, W, H, clamp, lerp, seg, eio, eout, esine, eback, pulse, rng, track, camTrack, motionSfx, hopSquash } from "./lib.js";
+import { C, FONT, W, H, clamp, lerp, seg, eio, eout, eback, pulse, rng, track, camTrack, motionSfx, hopSquash } from "./lib.js";
 
 // 画布里已有的作品（第二幕网站画布里的那三张）
 export const OLD = [

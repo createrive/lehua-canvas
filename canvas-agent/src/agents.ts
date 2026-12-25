@@ -257,12 +257,16 @@ class CodexAppClient {
 
     private resolve(id: number, result: unknown) {
         const pending = this.pending.get(id);
-        if (pending) (this.pending.delete(id), pending.resolve(result));
+        if (!pending) return;
+        this.pending.delete(id);
+        pending.resolve(result);
     }
 
     private reject(id: number, message: string) {
         const pending = this.pending.get(id);
-        if (pending) (this.pending.delete(id), pending.reject(new Error(message)));
+        if (!pending) return;
+        this.pending.delete(id);
+        pending.reject(new Error(message));
     }
 
     failAll(message: string) {
