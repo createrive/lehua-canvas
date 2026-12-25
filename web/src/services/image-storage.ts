@@ -1,6 +1,7 @@
 ﻿import localforage from "localforage";
 
 import { nanoid } from "nanoid";
+import { STORAGE_NAME } from "@/constant/env";
 import { readImageMeta, resizeImage } from "@/lib/image-utils";
 
 export type UploadedImage = {
@@ -12,9 +13,9 @@ export type UploadedImage = {
     mimeType: string;
 };
 
-const store = localforage.createInstance({ name: "infinite-canvas", storeName: "image_files" });
+const store = localforage.createInstance({ name: STORAGE_NAME, storeName: "image_files" });
 // 原图的 512px 缩略图，键和原图相同。列表小图用它，免得为 32px 的格子把整张 4K 原图解码一遍。
-const thumbStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_thumbs" });
+const thumbStore = localforage.createInstance({ name: STORAGE_NAME, storeName: "image_thumbs" });
 const objectUrls = new Map<string, string>();
 const THUMB_SIZE = 512;
 // 生成缩略图要解码整张原图，一屏几十张同时解码会把内存打满，所以排队一张一张来。

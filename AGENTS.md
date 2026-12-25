@@ -296,7 +296,7 @@ D1 表 `demo_logs`（和 `users` 同库，按需自建）：`id`（就是管理�
 ## 项目注意事项
 
 - **仓库是公开的**：密钥、账号 ID、体验链接的口令、个人信息都不能写进仓库（包括提交说明），本机专用的信息写进 `AGENTS.local.md`。README 末尾的来源说明和 `LICENSE` 是许可证要求，不能删。
-- 站点品牌名是「乐画」（英文 Lehua），口号「把想法画出来」。界面、分享卡片（`web/index.html` 和 `functions-shared/login-page.js` 两处要一起改）、分享图（`scripts/build-og-image.py` 生成 `web/public/og.png`）、首页宣传片（`pages/home/promo/`）里不要再出现「无限画布」/ Infinite Canvas 当名字用；「画布」只当功能名。`infinite-canvas` 作为 localforage 库名、存储键、导出文件的 `app` 标识保留不改，改了会读不到本机已有数据。
+- 站点品牌名是「乐画」（英文 Lehua），口号「把想法画出来」。界面、分享卡片（`web/index.html` 和 `functions-shared/login-page.js` 两处要一起改）、分享图（`scripts/build-og-image.py` 生成 `web/public/og.png`）、首页宣传片（`pages/home/promo/`）里都只用这个名字；「画布」只当功能名。本地数据库名、存储键前缀和导出文件的 `app` 标识统一用 `web/src/constant/env.ts` 的 `STORAGE_NAME`，新增存储时也用它；**值不能改**，改了会读不到本机已有的画布、素材和配置（`web/index.html` 里的主题键是同一个前缀，没法引用常量，单独写着）。
 - 当前画布项目和“我的素材”主要保存在浏览器本地，不要在文档中误写成已支持云同步。
 - 当前 AI API Key 存在浏览器本地，并由前端直接请求 OpenAI 兼容接口；涉及安全说明时要写清楚。例外有两个：体验账号的 Key 存在服务端 D1，请求经 `/api/relay` 代发；龙虾（`api.longxiadev.store`）不放行浏览器跨域，所有人的龙虾请求都经 `/api/relay` 转发，Key 随请求经过本站、不保存。
 - 再遇到不放行浏览器跨域的渠道（`OPTIONS` 预检 403、没有 `Access-Control-Allow-Origin`）时，要同时改三处：`use-config-store.ts` 的 `buildApiUrl` 地址改写、`functions/api/relay/[[path]].js` 的 `PASS_THROUGH_HOSTS`、`web/vite.config.ts` 的 dev proxy。对方开了跨域就把这三处删掉，改回直连。

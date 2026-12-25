@@ -19,3 +19,7 @@ backup-before-*.patch
 
 # 本机私有说明：账号 ID、库 ID、推送方式
 AGENTS.local.md
+
+# AI 开发工具的第三方技能包，装在本机，不进仓库
+.agents/
+skills-lock.json

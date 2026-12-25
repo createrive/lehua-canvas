@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { nanoid } from "nanoid";
 import localforage from "localforage";
+import { STORAGE_NAME } from "@/constant/env";
 
 export type ApiCallFormat = "openai" | "gemini";
 
@@ -65,7 +66,7 @@ export type WebdavSyncConfig = {
 export const DEMO_CONFIG_KEYS = ["channels", "model", "imageModel", "videoModel", "textModel", "audioModel", "imageModels", "videoModels", "textModels", "audioModels"] as const;
 export type DemoConfig = Pick<AiConfig, (typeof DEMO_CONFIG_KEYS)[number]>;
 
-export const CONFIG_STORE_KEY = "infinite-canvas:ai_config_store";
+export const CONFIG_STORE_KEY = `${STORAGE_NAME}:ai_config_store`;
 export type ModelCapability = "image" | "video" | "text" | "audio";
 const CHANNEL_MODEL_SEPARATOR = "::";
 const OPENAI_BASE_URL = "https://api.openai.com";
@@ -119,7 +120,7 @@ export const defaultWebdavSyncConfig: WebdavSyncConfig = {
     url: "",
     username: "",
     password: "",
-    directory: "infinite-canvas",
+    directory: "lehua-canvas",
     lastSyncedAt: "",
 };
 
@@ -188,7 +189,7 @@ function isAiConfigReady(config: AiConfig, model: string) {
 // localStorage/cookies on close as "session data" while keeping IndexedDB — which was wiping saved
 // keys on every restart. IndexedDB survives, so the config now lives alongside the stored images.
 // getItem migrates any existing localStorage value on first read; setItem mirrors to localStorage.
-const configPersistStore = localforage.createInstance({ name: "infinite-canvas", storeName: "config" });
+const configPersistStore = localforage.createInstance({ name: STORAGE_NAME, storeName: "config" });
 // 体验账号的配置只放内存不落盘：在自己电脑上点了体验链接，也不会把本机原来的渠道和 Key 覆盖掉。
 let persistPaused = false;
 const indexedDbConfigStorage = {

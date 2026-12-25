@@ -1,7 +1,8 @@
+import { STORAGE_NAME } from "@/constant/env";
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
 
 export type CanvasExportFile = {
-    app: "infinite-canvas";
+    app: typeof STORAGE_NAME;
     version: 3;
     exportedAt: string;
     projects: CanvasProjectExportItem[];

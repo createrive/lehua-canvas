@@ -1,5 +1,6 @@
 import localforage from "localforage";
 
+import { STORAGE_NAME } from "@/constant/env";
 import { downloadSyncImage, fetchDemoImageLogs, fetchSyncedImageLogs, isSyncImageUrl, pushSyncedImageLogs, putDemoImageLog, syncImageUrl, uploadSyncImage } from "@/services/api/image-sync";
 import { resizeImage } from "@/lib/image-utils";
 import { deleteStoredImages, getImageBlob, getImageThumbBlob, resolveImageThumbUrl, resolveImageUrl, setImageBlob } from "@/services/image-storage";
@@ -16,9 +17,9 @@ const PREVIEW_SIZE = 2560;
 // 拉取时往回多取一分钟，兜住边缘节点之间的时钟差和写入先后；重复取到的记录按 id 覆盖，没有副作用。
 const PULL_OVERLAP_MS = 60 * 1000;
 
-const logStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_generation_logs" });
+const logStore = localforage.createInstance({ name: STORAGE_NAME, storeName: "image_generation_logs" });
 // 待补传的记录是 log:<id>，待推送的删除是 delete:<id>，访客藏起来的体验示例是 hidden:<id>，各占一个键，免得并发读改写把别的 id 冲掉。
-const stateStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_log_sync" });
+const stateStore = localforage.createInstance({ name: STORAGE_NAME, storeName: "image_log_sync" });
 const uploadedKeys = new Set<string>();
 let queue: Promise<unknown> = Promise.resolve();
 

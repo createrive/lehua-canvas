@@ -3,6 +3,7 @@ import { persist, type PersistStorage, type StorageValue } from "zustand/middlew
 
 import localforage from "localforage";
 import { nanoid } from "nanoid";
+import { STORAGE_NAME } from "@/constant/env";
 import { localForageStorage } from "@/lib/localforage-storage";
 import { cleanupUnusedImages, resolveImageUrl, uploadImage } from "@/services/image-storage";
 import { cleanupUnusedMedia, resolveMediaUrl } from "@/services/file-storage";
@@ -36,10 +37,10 @@ type AssetStore = {
     cleanupImages: (extra?: unknown) => void;
 };
 
-const ASSET_STORE_KEY = "infinite-canvas:asset_store";
+const ASSET_STORE_KEY = `${STORAGE_NAME}:asset_store`;
 // 生图 / 视频工作台的记录不在任何 zustand store 里，图却和画布、素材共用同一个 IndexedDB 仓库，
 // 清理时不把它们算作在用，删一个素材或画布就会把工作台的历史图全部清掉。
-const workbenchLogStores = ["image_generation_logs", "video_generation_logs"].map((storeName) => localforage.createInstance({ name: "infinite-canvas", storeName }));
+const workbenchLogStores = ["image_generation_logs", "video_generation_logs"].map((storeName) => localforage.createInstance({ name: STORAGE_NAME, storeName }));
 
 async function readWorkbenchLogs() {
     const logs: unknown[] = [];

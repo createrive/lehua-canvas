@@ -127,4 +127,4 @@ scripts/            首页图片、分享图和宣传片的制作脚本
 
 ## 许可证
 
-基于 basketikun 的 infinite-canvas 二次开发（2026 年 7 月起），遵循 [AGPL-3.0](LICENSE)。
+基于 basketikun 的 infinite-canvas 二次开发（2026 年 7 月起，改动见[更新日志](CHANGELOG.md)），遵循 [AGPL-3.0](LICENSE)。

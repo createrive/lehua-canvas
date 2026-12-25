@@ -26,7 +26,7 @@ description: 提示词库的数据来源与自定义来源格式
 
 ## 拉取与缓存
 
-- 按来源分别缓存到 IndexedDB（`infinite-canvas / prompt_cache`，键为 `prompt-source:<id>`），有效期 1 小时。
+- 按来源分别缓存到 IndexedDB（`prompt_cache` 表，键为 `prompt-source:<id>`），有效期 1 小时。
 - 拉取失败时保留上一次的缓存，并在来源列表里标记「失败」，不会静默变成空列表。
 - 生产环境经 `/api/prompt-source` 边缘代理转发（白名单仅 `raw.githubusercontent.com`），失败时回退直连。
 - 封面图统一经 `/api/image-proxy` 转发。

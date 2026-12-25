@@ -1,5 +1,6 @@
 import localforage from "localforage";
 
+import { STORAGE_NAME } from "@/constant/env";
 import { collectStorageKeys } from "@/lib/canvas/canvas-export";
 import { resizeImage } from "@/lib/image-utils";
 import { downloadSyncImage, fetchDemoCanvas, putDemoCanvas, uploadSyncImage } from "@/services/api/image-sync";
@@ -11,7 +12,7 @@ export const demoCanvasQueryKey = ["admin", "demo", "canvas"];
 // 和生图记录的预览图同一尺寸：同一张图在 demo/preview/ 下只存一份，体验示例记录和示例画布共用。
 const PREVIEW_SIZE = 2560;
 // 本机导入过哪一版示例画布、导成了哪个画布：同一版只导入一次。
-const importedStore = localforage.createInstance({ name: "infinite-canvas", storeName: "demo_canvas" });
+const importedStore = localforage.createInstance({ name: STORAGE_NAME, storeName: "demo_canvas" });
 
 /**
  * 发布前先把画布里的图压到长边 2560，算出访客要下载多少：访客可能在手机上打开，不传原图。

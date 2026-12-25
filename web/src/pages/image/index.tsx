@@ -4,6 +4,7 @@ import { App, Button, Checkbox, Drawer, Empty, Image, Modal, Tag, Tooltip, Typog
 import localforage from "localforage";
 import { saveAs } from "file-saver";
 
+import { STORAGE_NAME } from "@/constant/env";
 import { ImageReferenceMentionTextarea, type ImageReferenceMentionHandle } from "@/components/image-reference-mention-textarea";
 import { ImageSettingsPanel } from "@/components/image-settings-panel";
 import { ModelPicker } from "@/components/model-picker";
@@ -84,11 +85,11 @@ type GenerationLogConfig = Pick<AiConfig, "model" | "imageModel" | "quality" | "
 
 type UpdateAiConfig = <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
 
-const LOG_STORE_KEY = "infinite-canvas:image_generation_logs";
+const LOG_STORE_KEY = `${STORAGE_NAME}:image_generation_logs`;
 // 记录列表一次只渲染这么多条，每天上百条记录全铺出来，光列表小图就够卡。
 const LOG_PAGE_SIZE = 50;
 const RESULT_ACTION_BUTTON_CLASS = "min-w-0 px-1.5 [&_.ant-btn-icon]:shrink-0 [&>span:last-child]:min-w-0 [&>span:last-child]:truncate";
-const logStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_generation_logs" });
+const logStore = localforage.createInstance({ name: STORAGE_NAME, storeName: "image_generation_logs" });
 
 export default function ImagePage() {
     const { message } = App.useApp();
