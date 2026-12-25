@@ -1,6 +1,6 @@
 ---
 title: 快速开始
-description: 用最少步骤把无限画布跑起来
+description: 用最少步骤把乐画跑起来
 ---
 
 # 快速开始
@@ -14,11 +14,10 @@ description: 用最少步骤把无限画布跑起来
 ## 本地启动
 
 ```bash
-git clone git@github.com:basketikun/infinite-canvas.git
-cd infinite-canvas
-cd web
-bun install
-bun run dev
+git clone https://github.com/createrive/lehua-canvas.git
+cd lehua-canvas/web
+npm install
+npm run dev
 ```
 
 启动后访问：
@@ -32,8 +31,8 @@ http://localhost:3000
 如果你需要基于当前源码构建镜像：
 
 ```bash
-docker build -t infinite-canvas .
-docker run --rm -p 3000:3000 infinite-canvas
+docker build -t lehua-canvas .
+docker run --rm -p 3000:3000 lehua-canvas
 ```
 
 ## 首次使用建议

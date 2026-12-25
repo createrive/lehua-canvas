@@ -1,7 +1,8 @@
 services:
   app:
-    image: ghcr.io/basketikun/infinite-canvas:latest
-    container_name: infinite-canvas
+    build: .
+    image: lehua-canvas:local
+    container_name: lehua-canvas
     ports:
       - "3000:3000"
     restart: unless-stopped

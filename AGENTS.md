@@ -91,13 +91,12 @@
 
 ## 线上部署方式
 
-线上站点 **不走 GitHub，也不走 Render**（`render.yaml` 的 `autoDeployTrigger` 是关的，`.github/workflows/docker-image.yml` 只在 `v*` tag 时构建镜像）。实际方式是**从本地用 wrangler 直传 Cloudflare Pages**，Pages 项目的 Git Provider 是 `No`。
+线上站点 **不走 GitHub，也不走 Render**（`render.yaml` 的 `autoDeployTrigger` 是关的）。实际方式是**从本地用 wrangler 直传 Cloudflare Pages**，Pages 项目的 Git Provider 是 `No`。账号 ID、库 ID、凭据和推送方式写在本机的 `AGENTS.local.md`（不进仓库），部署前先读。
 
 | 项 | 值 |
 | --- | --- |
 | Pages 项目名 | `lehua-canvas` |
 | 正式域名 | `canvas.lehua.chat`（另有 `lehua-canvas.pages.dev`） |
-| Cloudflare 账号 ID | `<账号 ID>` |
 | 部署目录 | `web/dist` |
 | Functions | 仓库根目录 `functions/`（`image-proxy`、`prompt-source`、`uploads`、登录门禁），wrangler 自动打包 |
 
@@ -114,10 +113,9 @@ CLOUDFLARE_ACCOUNT_ID=<账号 ID> npx wrangler pages deploy web/dist --project-n
 注意事项：
 
 - **`CLOUDFLARE_ACCOUNT_ID` 不能省。** 缺了它 wrangler 会在"列出账号"这步失败，并误报成 `authentication may have expired / Try running wrangler login`，加上账号 ID 即可。
-- **凭据现在走用户环境变量 `CLOUDFLARE_API_TOKEN`**（自定义 token，权限：Account 的 Cloudflare Pages:Edit、Workers R2 Storage:Edit、D1:Edit、Account Settings:Read，以及 User Details:Read）。wrangler 自己那套 OAuth 登录**已经失效**（refresh token 挂了，日志里是 `Token refresh failed`），别再照着 `~/.wrangler/config/default.toml` 里的 scopes 判断能做什么——环境变量里的 token 优先级更高，会直接覆盖 OAuth。
-- `--commit-dirty=true` 表示部署与 git 状态无关，工作区脏也能发；本仓库是 fork，本地 main 与 `origin/main` 长期分叉，**推不推 GitHub 都不影响线上**。
+- 凭据走用户环境变量 `CLOUDFLARE_API_TOKEN`，它的优先级高于 wrangler 自己的登录。
+- `--commit-dirty=true` 表示部署与 git 状态无关，工作区脏也能发，**推不推 GitHub 都不影响线上**。
 - **部署命令返回后先等一两分钟再打开站点。** 头几秒新文件还没同步到所有节点，缺的脚本会被 Pages 默认的单页应用兜底回成网页，浏览器又按 `/assets/*` 的 `immutable` 记住，之后刷新仍报 `Failed to fetch dynamically imported module`。先用 curl 确认 `web/dist/assets` 里的文件在线上都不是 `text/html`，再开浏览器；已经中招的浏览器要清缓存，或对报错的地址执行 `fetch(url, { cache: "reload" })`。
-- 代码备份在私有仓库 `createrive/lehua-canvas`（remote 名 `private`）；`origin` 是上游 `basketikun/infinite-canvas`，本地改动不往那里推。提交后用 `git push private main --tags` 备份。
 - 验证是否发布成功：门禁开启后未登录 curl 拿到的是登录页，**比对产物 hash 那招已经失效**。改用 `curl -s https://canvas.lehua.chat/ | grep -o "<title>[^<]*</title>"`，出现 `登录 · 乐画` 说明新版本和门禁都上去了；要确认具体是哪次部署，查 Pages API 的 `latest_deployment.id`。
 
 ## 登录门禁
@@ -135,7 +133,7 @@ CLOUDFLARE_ACCOUNT_ID=<账号 ID> npx wrangler pages deploy web/dist --project-n
 | `web/public/_routes.json` | 把 `/assets/*`、`/icons/*`、`/logo.svg` 排除在 Functions 之外 |
 | `web/src/pages/admin` | 管理员的用户管理页（`/admin`） |
 
-线上已配好（2026-09-05）：D1 库 `lehua-canvas-auth`，UUID `<D1 库 ID>`，APAC 区域，在 Pages 生产环境绑成 `DB`；`AUTH_SESSION_SECRET`、`ROOT_ADMIN_USER`、`ROOT_ADMIN_PASSWORD` 三个 Secret 都在生产环境。**preview 环境什么都没配**，所以非 main 分支发出来的 preview URL 是不设防的。
+线上 D1 库是 `lehua-canvas-auth`，在 Pages 生产环境绑成 `DB`，三个 Secret 也都在生产环境。**preview 环境没有门禁**，不要拿 preview URL 放真实数据。
 
 **开关就是 `AUTH_SESSION_SECRET`**：没配这个变量，中间件直接放行，本地 `bun run dev`、Docker、Render 都保持原样。
 
@@ -297,6 +295,7 @@ D1 表 `demo_logs`（和 `users` 同库，按需自建）：`id`（就是管理�
 
 ## 项目注意事项
 
+- **仓库是公开的**：密钥、账号 ID、体验链接的口令、个人信息都不能写进仓库（包括提交说明），本机专用的信息写进 `AGENTS.local.md`。README 末尾的来源说明和 `LICENSE` 是许可证要求，不能删。
 - 站点品牌名是「乐画」（英文 Lehua），口号「把想法画出来」。界面、分享卡片（`web/index.html` 和 `functions-shared/login-page.js` 两处要一起改）、分享图（`scripts/build-og-image.py` 生成 `web/public/og.png`）、首页宣传片（`pages/home/promo/`）里不要再出现「无限画布」/ Infinite Canvas 当名字用；「画布」只当功能名。`infinite-canvas` 作为 localforage 库名、存储键、导出文件的 `app` 标识保留不改，改了会读不到本机已有数据。
 - 当前画布项目和“我的素材”主要保存在浏览器本地，不要在文档中误写成已支持云同步。
 - 当前 AI API Key 存在浏览器本地，并由前端直接请求 OpenAI 兼容接口；涉及安全说明时要写清楚。例外有两个：体验账号的 Key 存在服务端 D1，请求经 `/api/relay` 代发；龙虾（`api.longxiadev.store`）不放行浏览器跨域，所有人的龙虾请求都经 `/api/relay` 转发，Key 随请求经过本站、不保存。

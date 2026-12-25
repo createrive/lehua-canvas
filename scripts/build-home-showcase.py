@@ -99,7 +99,7 @@ BLOCKED_TAGS = {"nsfw", "cosplay", "类脑"}
 
 
 def fetch_registry() -> list[dict]:
-    request = urllib.request.Request(REGISTRY, headers={"User-Agent": "infinite-canvas-showcase"})
+    request = urllib.request.Request(REGISTRY, headers={"User-Agent": "lehua-canvas-showcase"})
     with urllib.request.urlopen(request, timeout=60) as response:
         return json.load(response)
 

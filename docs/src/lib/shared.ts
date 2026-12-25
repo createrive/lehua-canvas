@@ -1,11 +1,11 @@
-export const appName = '无限画布';
+export const appName = '乐画';
 export const docsRoute = '/docs';
 export const docsContentRoute = '/llms.mdx/docs';
 
 // fill this with your actual GitHub info, for example:
 export const gitConfig = {
-  user: 'basketikun',
-  repo: 'infinite-canvas',
+  user: 'createrive',
+  repo: 'lehua-canvas',
   branch: 'main',
   docsContentDir: 'docs/content/docs',
 };

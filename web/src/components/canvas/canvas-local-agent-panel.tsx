@@ -17,9 +17,8 @@ const MAX_ATTACHMENTS = 6;
 const MAX_ATTACHMENT_PAYLOAD_BYTES = 28 * 1024 * 1024;
 const DEFAULT_AGENT_URL = "http://127.0.0.1:17371";
 const AGENT_CONNECT_STEPS = [
-    { title: "安装 Codex 插件", text: "在 Codex app 安装画布插件后，首次使用插件会自动启动本地 Agent。" },
+    { title: "启动本地 Agent", text: "克隆本站仓库，在 canvas-agent 目录先运行 npm install，再运行下面命令。", command: "npm start" },
     { title: "打开画布连接", text: "回到这里点击连接，网页会自动读取本机 Agent 配置。" },
-    { title: "手动启动备用", text: "如果自动发现失败，再运行下面命令。", command: "npx -y @basketikun/canvas-agent" },
 ];
 
 type AgentEventPayload = {
@@ -308,7 +307,7 @@ export function CanvasLocalAgentPanel({ snapshot, canUndoOps, collapsed, embedde
             return;
         }
         if (!nextToken) {
-            const text = "没有发现本地 Agent，请先在 Codex 使用插件或手动启动 Canvas Agent";
+            const text = "没有发现本地 Agent，请先启动 Canvas Agent";
             setAgentState({ connectError: text });
             if (!headless) message.warning(text);
             return;
@@ -643,7 +642,7 @@ function AgentConnectView({ theme, url, token, enabled, connected, activity, con
                 <div>
                     <div className="text-base font-semibold leading-6">连接本地 Agent</div>
                     <div className="mt-1 text-xs leading-5" style={{ color: theme.node.muted }}>
-                        安装 Codex 插件后，画布会优先自动连接本机 Agent。
+                        本地 Agent 启动后，画布会优先自动连接。
                     </div>
                 </div>
                 <div className="space-y-2">
