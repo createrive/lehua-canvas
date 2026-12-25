@@ -116,6 +116,7 @@ CLOUDFLARE_ACCOUNT_ID=<账号 ID> npx wrangler pages deploy web/dist --project-n
 - **`CLOUDFLARE_ACCOUNT_ID` 不能省。** 缺了它 wrangler 会在"列出账号"这步失败，并误报成 `authentication may have expired / Try running wrangler login`，加上账号 ID 即可。
 - **凭据现在走用户环境变量 `CLOUDFLARE_API_TOKEN`**（自定义 token，权限：Account 的 Cloudflare Pages:Edit、Workers R2 Storage:Edit、D1:Edit、Account Settings:Read，以及 User Details:Read）。wrangler 自己那套 OAuth 登录**已经失效**（refresh token 挂了，日志里是 `Token refresh failed`），别再照着 `~/.wrangler/config/default.toml` 里的 scopes 判断能做什么——环境变量里的 token 优先级更高，会直接覆盖 OAuth。
 - `--commit-dirty=true` 表示部署与 git 状态无关，工作区脏也能发；本仓库是 fork，本地 main 与 `origin/main` 长期分叉，**推不推 GitHub 都不影响线上**。
+- **部署命令返回后先等一两分钟再打开站点。** 头几秒新文件还没同步到所有节点，缺的脚本会被 Pages 默认的单页应用兜底回成网页，浏览器又按 `/assets/*` 的 `immutable` 记住，之后刷新仍报 `Failed to fetch dynamically imported module`。先用 curl 确认 `web/dist/assets` 里的文件在线上都不是 `text/html`，再开浏览器；已经中招的浏览器要清缓存，或对报错的地址执行 `fetch(url, { cache: "reload" })`。
 - 代码备份在私有仓库 `createrive/lehua-canvas`（remote 名 `private`）；`origin` 是上游 `basketikun/infinite-canvas`，本地改动不往那里推。提交后用 `git push private main --tags` 备份。
 - 验证是否发布成功：门禁开启后未登录 curl 拿到的是登录页，**比对产物 hash 那招已经失效**。改用 `curl -s https://canvas.lehua.chat/ | grep -o "<title>[^<]*</title>"`，出现 `登录 · 乐画` 说明新版本和门禁都上去了；要确认具体是哪次部署，查 Pages API 的 `latest_deployment.id`。
 
@@ -237,7 +238,7 @@ D1 表 `image_logs`（首次访问时自动建表，和 `users` 同一个库）�
 
 | 文件 | 作用 |
 | --- | --- |
-| `functions/demo/[token].js` | 体验链接：口令对上就签 `role: "demo"` 的会话并跳到首页；中间件对 `/demo/*` 放行 |
+| `functions/demo/[token].js` | 体验链接：口令对上就签 `role: "demo"` 的会话并跳到首页，带 `?to=case` 跳到案例页；中间件对 `/demo/*` 放行 |
 | `functions/api/relay/[[path]].js` | 代发：只认体验会话，`/api/relay/<中转站域名><原路径>` 转发到该域名，把请求头里的占位 Key（渠道 id）换成真 Key |
 | `functions/api/admin/demo.js` | 管理员读取 / 保存 / 换链接 / 停用；GET 不回传 Key |
 | `functions/api/auth/session.js` | 体验会话返回 `demo`：Base URL 换成 `/api/relay/...`、Key 换成渠道 id，`sync: false` |
@@ -253,7 +254,7 @@ D1 表 `demo_account`（和 `users` 同库，按需自建）只有一行：`toke
 
 D1 表 `demo_logs`（和 `users` 同库，按需自建）：`id`（就是管理员那条记录的 id，主键）、`data`（记录 JSON，`serializeLog` 之后的，不含图片）、`updated_at`（毫秒，前端当作 `syncedAt` 用）。取消示例直接删行，不打删除标记。
 
-示例画布：管理员在画布左上角菜单里点「设为体验示例画布」（只有开了同步的管理员看得到；已是示例的画布显示「更新 / 取消体验示例画布」），同一时间只有一份，设别的画布就是替换。发布时把画布引用的图逐张压到长边 2560（webp，和示例记录的预览图同一尺寸、同一路径）传到 `SYNC` 桶的 `demo/preview/`，确认框先报张数和总大小；图传完再写 `demo/canvas.json`：`sourceId`（管理员本机画布 id）、`title`、`updatedAt`（前端写的毫秒，当版本号）、`bytes`、`images`（storageKey 列表）、`project`（只有节点、连线、视口、背景、图片信息开关，**不含 chatSessions**）。体验链接一律落首页（首页视觉是访客看到的第一屏）；体验会话点首页「开始创作」进 `/canvas?mode=demo`，画布库把示例导入成「示例：<标题>」再打开，没有示例画布就留在画布库；直接打开画布库 `/canvas` 也会导入，但不跳走，示例只出现在列表里，访客随时能回到画布库。`/admin` 体验账号卡片显示示例画布名称、大小、更新时间，也能取消。
+示例画布：管理员在画布左上角菜单里点「设为体验示例画布」（只有开了同步的管理员看得到；已是示例的画布显示「更新 / 取消体验示例画布」），同一时间只有一份，设别的画布就是替换。发布时把画布引用的图逐张压到长边 2560（webp，和示例记录的预览图同一尺寸、同一路径）传到 `SYNC` 桶的 `demo/preview/`，确认框先报张数和总大小；图传完再写 `demo/canvas.json`：`sourceId`（管理员本机画布 id）、`title`、`updatedAt`（前端写的毫秒，当版本号）、`bytes`、`images`（storageKey 列表）、`project`（只有节点、连线、视口、背景、图片信息开关，**不含 chatSessions**）。体验链接一律落首页（首页是访客看到的第一屏）；体验会话点首页「开始创作」进 `/canvas?mode=demo`，画布库把示例导入成「示例：<标题>」再打开，没有示例画布就留在画布库；直接打开画布库 `/canvas` 也会导入，但不跳走，示例只出现在列表里，访客随时能回到画布库。`/admin` 体验账号卡片显示示例画布名称、大小、更新时间，也能取消。
 
 注意事项（示例画布）：
 
@@ -274,6 +275,25 @@ D1 表 `demo_logs`（和 `users` 同库，按需自建）：`id`（就是管理�
 - 管理员删除一条已是示例的记录时，示例一并取消，免得留下界面上再也管不到的示例。
 - 每日额度在中转站后台给体验 Key 设置，本站不另外计数。保存时没填体验 Key 的新渠道会用管理员本机的 Key，那条渠道就不受额度限制。
 - 管理员本机的渠道或模型改了之后，要在 `/admin` 点「更新渠道」，体验账号才会看到；体验浏览器刷新一次即生效。
+
+## 科研汇报案例（`/case`）
+
+案例页：把一份真实的硕士课题开题汇报做成五页带图的幻灯片，演示汇报配图怎么做，面向第一次来的访客。入口是右上角使用指南左边的图标，或者体验链接加 `?to=case`。
+
+| 文件 | 作用 |
+| --- | --- |
+| `web/src/pages/case/index.tsx` | 页面文案、改稿记录、目录锚点（`#start`、`#legend`、`#page-1` 到 `#page-5`、`#method`、`#canvas`） |
+| `web/src/pages/case/slides.tsx` | 五页幻灯片，用 HTML 排版，尺寸全用 `cqw`，放大缩小版式不变；幻灯片是「纸」，颜色写死、不跟主题走 |
+| `web/src/pages/case/prompts.ts` | 每张图真正用过的画面描述 |
+| `web/src/pages/case/images/` | 压缩后的 webp，原图不进仓库 |
+
+注意事项：
+
+- **课题还没发表，页面和示例画布都是公开的**：只讲概念，不写未公开的研究内容。要加内容先问用户，具体边界见本机的 `AGENTS.local.md`。
+- **改稿记录必须是真的**：画面描述、模型、第几版、为什么不用，都照实际出图过程写；重新出过图就一起改。
+- 图上的文字、箭头、曲线都是 HTML / SVG 画的，不是 AI 画的；示意图标「示意」，研究假设标「待检验」，界面原型标「示例数据」。
+- 案例页写了示例画布的名字「示例：创新联合体韧性汇报」。画布改名、换成别的画布或取消示例时，案例页 `#canvas` 那一段要一起改；画布里的文案和画面描述要和 `index.tsx`、`prompts.ts` 一致。
+- 「打开示例画布」只对体验账号和管理员显示，普通成员取不到示例画布；本地 dev 没有会话接口，这个按钮进的是画布库。
 
 ## 项目注意事项
 

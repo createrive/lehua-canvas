@@ -14,6 +14,7 @@ const AdminPage = lazy(() => import("@/pages/admin"));
 const AssetsPage = lazy(() => import("@/pages/assets"));
 const CanvasPage = lazy(() => import("@/pages/canvas"));
 const CanvasProjectPage = lazy(() => import("@/pages/canvas/project"));
+const CasePage = lazy(() => import("@/pages/case"));
 const GuidePage = lazy(() => import("@/pages/guide"));
 const ImagePage = lazy(() => import("@/pages/image"));
 const NotFound = lazy(() => import("@/pages/not-found"));
@@ -52,6 +53,7 @@ export const router = createBrowserRouter([
             { path: "/canvas", element: <CanvasPage /> },
             { path: "/canvas/:id", element: <CanvasProjectPage /> },
             { path: "/admin", element: <AdminPage /> },
+            { path: "/case", element: <CasePage /> },
             { path: "/guide", element: <GuidePage /> },
         ],
     },

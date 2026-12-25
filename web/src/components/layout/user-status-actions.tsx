@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { BookOpen, Keyboard, Settings2 } from "lucide-react";
+import { BookOpen, Keyboard, Presentation, Settings2 } from "lucide-react";
 
 import { AccountMenu } from "@/components/layout/account-menu";
 import { AnimatedThemeToggler } from "@/components/ui/animated-theme-toggler";
@@ -24,6 +24,9 @@ export function UserStatusActions({ showConfig = true, variant = "default", onOp
     return (
         <div className="inline-flex shrink-0 items-center gap-1">
             {/* 新标签页打开，不打断当前页正在进行的生成和画布操作。 */}
+            <a href="/case" target="_blank" rel="noopener noreferrer" className={naturalIconClass} style={iconStyle} aria-label="科研汇报案例" title="科研汇报案例">
+                <Presentation className="size-4" />
+            </a>
             <a href="/guide" target="_blank" rel="noopener noreferrer" className={naturalIconClass} style={iconStyle} aria-label="使用指南" title="使用指南">
                 <BookOpen className="size-4" />
             </a>
