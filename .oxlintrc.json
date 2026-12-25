@@ -1,0 +1,6 @@
+{
+    "$schema": "./web/node_modules/oxlint/configuration_schema.json",
+    "rules": {
+        "no-unused-expressions": ["warn", { "allowTernary": true, "allowShortCircuit": true }]
+    }
+}
