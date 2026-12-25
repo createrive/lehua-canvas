@@ -1,150 +1,87 @@
-<p align="center">
-  <img src="web/public/logo.svg" width="96" alt="乐画 logo">
-</p>
+# 乐画
 
-<h1 align="center">乐画 (lehua-canvas)</h1>
+**把汇报里讲不清的那一页，变成听众一眼能看懂的图。**
 
-<p align="center">
-  <a href="https://linux.do/"><img src="https://img.shields.io/badge/Linux.do-Community-2b6de8?style=flat-square" alt="Linux.do"></a>
-  <a href="https://render.com/deploy?repo=https://github.com/basketikun/infinite-canvas"><img src="https://img.shields.io/badge/Render-Deploy-46e3b7?style=flat-square&logo=render&logoColor=111111" alt="Deploy to Render"></a>
-  <a href="https://github.com/basketikun/infinite-canvas"><img src="https://img.shields.io/github/stars/basketikun/infinite-canvas?style=flat-square&logo=github" alt="GitHub stars"></a>
-  <a href="VERSION"><img src="https://img.shields.io/badge/version-v0.2.0-2563eb?style=flat-square" alt="Version"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-f97316?style=flat-square" alt="License"></a>
-  <a href="https://vite.dev/"><img src="https://img.shields.io/badge/Vite-7-646cff?style=flat-square&logo=vite&logoColor=white" alt="Vite"></a>
-  <a href="https://reactrouter.com/"><img src="https://img.shields.io/badge/React_Router-7-ca4245?style=flat-square&logo=reactrouter&logoColor=white" alt="React Router"></a>
-</p>
+![示例画布：每一行是一页汇报，从左到右是汇报原文、画面描述和出图](docs/public/canvas.webp)
 
-乐画是一款面向图片创作的 AI 生图工作台，线上地址 [canvas.lehua.chat](https://canvas.lehua.chat/)。它把画布编排、AI 图片生成、参考图编辑、对话助手、提示词库和素材沉淀放在同一个界面里，适合用来做活动海报、PPT 插图、汇报配图，并连续迭代图片结果。
+乐画是一个 AI 生图工作台，我和同学用它做汇报插图、界面原型图和活动海报。
 
-本项目基于开源项目 [infinite-canvas（无限画布）](https://github.com/basketikun/infinite-canvas) 二次开发，遵循 AGPL-3.0 协议。
+图像模型很少一次画对，还常常改一处、变一片。所以乐画的重点是让同一个场景能反复改，每次只动该动的地方。
 
-> [!CAUTION]
-> 项目目前处于开发阶段，不保证历史数据兼容。各种数据库结构和存储格式都可能直接调整，欢迎关注后续更新，当前更适合个人/本地部署，不建议直接公网多人共用。
->
-> 如果你需要稳定维护自己的分支，建议自行 fork 后独立开发。二次开发与 PR 请保留原作者信息和前端页面标识。
+## 一个例子：从汇报原文到插图
 
-## 核心功能
+这是一份真实的硕士课题开题汇报。讲核心概念的那一页 PPT 有 324 个字，要讲清三个抽象概念，发言稿只留了 37 秒。
 
-- 画布：多画布项目、节点拖拽缩放、连线、小地图、撤销重做、导入导出。
-- AI 创作：浏览器前台直连你配置的 OpenAI 兼容接口，支持文生图、图生图、参考图编辑、文本问答、音频和视频生成；Seedance 2.0 可通过火山方舟 Agent Plan 接入。
-- 画布助手：围绕选中节点和上游节点对话、生图，并把结果插回画布。
-- 本地 Agent：通过本机 Canvas Agent 连接 Codex / Claude Code，让 Agent 通过 MCP 操作当前画布；
-- Codex App 插件：提供 Codex app 插件，安装后会自动注册 MCP 并尝试拉起本地 Agent。
-- 提示词库：浏览器前端直连多个 GitHub 开源项目，并缓存到 IndexedDB。
-- 登录门禁（可选）：部署在 Cloudflare Pages 时可开启邀请制访问，只有名单内的账号能打开站点，管理员在 `/admin` 增删用户；门禁只管能否进站，不保存任何用户配置。
+**1. 找出讲不清的那段原文**
 
-完整功能说明见 [功能介绍](docs/content/docs/overview/features.mdx)。
+> 创新联合体受到冲击时抵御功能损失、恢复合作活动、调整合作结构的能力，包括抵御、恢复和适应三个维度。
 
-如果你在为担心没有合适的生图API来发愁，可以查看该免费生图项目：[chatgpt2api](https://github.com/basketikun/chatgpt2api)
+**2. 写一句听众要明白什么**
 
-## 技术栈
+韧性不是不受伤，而是没有全垮、能接上、还能换一种结构。
 
-- 前端：Vite、React、React Router、TypeScript、Tailwind CSS、Ant Design、Zustand、TanStack Query。
-- 前端：提示词库、WebDAV 和 AI 接口都由浏览器前端直连。
-- 部署：静态站点托管或 Docker。
+**3. 把抽象词换成看得见的东西**
 
-## 快速开始
+一座平台是一家单位，桥是合作关系，中间最大的平台是枢纽。灯亮着，说明合作在进行。
 
-AI API Key、Base URL、画布、素材和生成记录默认保存在浏览器本地。
+**4. 先画一张底图，后面都从它改**
 
-```bash
-git clone git@github.com:basketikun/infinite-canvas.git
-cd infinite-canvas
-cd web
-bun install
-bun run dev
-```
+| 平时 | 抵御：枢纽停了，外围还在转 |
+| :-: | :-: |
+| ![七座平台由桥连成一片，灯全亮着](web/src/pages/case/images/network.webp) | ![中央平台熄灯，外围六座平台仍亮着灯](web/src/pages/case/images/resist.webp) |
+| **恢复：原来的成员之间新建合作** | **适应：新伙伴加入** |
+| ![外围平台之间多了两座新桥](web/src/pages/case/images/recover.webp) | ![左下角和右下角各多了一座新平台](web/src/pages/case/images/adapt.webp) |
 
-Docker 运行：
+「抵御」这张是在底图上圈出中央平台和六座主桥，画面描述是：
+
+> 中央平台停止运转：大楼熄灯，整体变成灰色。连到中央的六座桥，有五座从中间断开，断口清楚可见；只有 6 点方向的一座还在，但光带变暗。外围平台和它们之间的桥保持原样，灯光照常亮着。
+
+**5. 画错了，先改图，再改产品**
+
+「抵御」第五次才定稿。其中一次，我只圈了中央平台和主桥，外围却跟着熄了灯，意思正好反了：
+
+| 没圈的外围也熄灯了 | 定稿：外围照常亮着 |
+| :-: | :-: |
+| ![改坏的一版：七座平台全部熄灯](web/src/pages/case/images/draft-spill.webp) | ![定稿：只有中央平台熄灯](web/src/pages/case/images/resist.webp) |
+
+原因是模型每次都会把整张图重画一遍，圈选对它只是提示。所以我改了网站：出图后，没圈的地方自动换回原图；不支持局部编辑的模型，不再出现在列表里。
+
+五页汇报的完整过程在案例页：每张图的原文、画面描述、所用模型和废稿都留着。按下面的步骤跑起来就能看。
+
+## 跑起来
+
+需要 Node.js 20.19 以上（22 系列需要 22.12 以上）。
 
 ```bash
-docker build -t infinite-canvas .
-docker run --rm -p 3000:3000 infinite-canvas
+git clone https://github.com/createrive/lehua-canvas.git
+cd lehua-canvas/web
+npm install
+npm run dev
 ```
 
-运行后默认端口3000，可访问 `http://localhost:3000`。
+- **看案例**：打开 <http://localhost:3000/case>，不需要 API Key。
+- **自己生图**：点右上角的「配置」，填 OpenAI 兼容接口的 Base URL 和 API Key，再拉取模型。Key 只存在你自己的浏览器里。
+- **线上版**：<https://canvas.lehua.chat> 需要账号才能进，体验链接单独提供。
 
-首次打开后进入右上角配置，填入自己的 OpenAI 兼容 `Base URL` 和 `API Key`。
+## 我做的部分
 
-## New API 自动配置
+- **局部编辑只改圈过的地方**：出图后把没圈的部分换回原图，只在边缘留一圈很窄的过渡。（[代码](web/src/services/api/image.ts)）
+- **多家图像模型的接入和参数适配**：接了 gpt-image、Gemini（nano-banana）和 Midjourney，分属几家渠道，同名模型的参数也不一样。面板只显示当前模型支持的比例、画质和分辨率，请求也只带它认的字段。（[代码](web/src/services/api/image.ts)）
+- **刷新、断网不丢图**：生成中的任务会存下来，重新打开页面接着取，不用再出一次；一次性返回结果的渠道除外。（[代码](web/src/services/api/task-polling.ts)）
+- **生图记录多端同步**：换一台设备登录也能看到自己的记录，云端原图留 3 天、缩略图留 30 天。（[代码](functions/api/sync)）
+- **登录门禁和体验账号**：名单里的人才能进站；体验链接打开就能用，请求由服务端代发，Key 不进浏览器。（[门禁](functions/_middleware.js)、[代发](functions/api/relay)）
+- **使用指南和汇报案例**：`/guide` 按模型讲清每个参数的含义，`/case` 是上面例子的完整版。（[指南](web/src/pages/guide)、[案例](web/src/pages/case)）
 
-如果使用 New API，可在 `系统设置 -> 聊天方式 -> 添加聊天设置` 中填入：
+前端用 Vite、React、TypeScript、Ant Design 和 Tailwind，服务端用 Cloudflare Pages Functions、D1 和 R2。代码用 AI Coding 工具完成，给 AI 的开发约定写在 [AGENTS.md](AGENTS.md)。
 
-```text
-https://canvas.best?apiKey={key}&baseUrl={address}
-```
+更多说明：[功能介绍](docs/content/docs/overview/features.mdx)、[更新日志](CHANGELOG.md)。
 
-跳转后会自动打开配置弹窗并填入 API Key 和 Base URL。
-如果自己部署了，可以把 `https://canvas.best` 替换成你部署的地址。
+## 还没做好的
 
-## 效果展示
+- 从汇报原文到画面描述还要自己写，这是下一步最想解决的。
+- 长短边超过 3:1 的图，局部编辑后没圈的地方换不回原图，要先裁剪。
+- 画布和素材只存在浏览器本地，换设备要自己配置 WebDAV 同步。
 
-<table width="100%">
-  <tr>
-    <td width="50%"><img src="https://i.ibb.co/TDFvGWDT/image.png" alt="image" border="0"></td>
-    <td width="50%"><img src="https://i.ibb.co/zVwJq3YS/image.png" alt="image" border="0"></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="https://i.ibb.co/PvY3qhhK/image.png" alt="image" border="0"></td>
-    <td width="50%"><img src="https://i.ibb.co/7D04LwN/image.png" alt="image" border="0"></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="https://i.ibb.co/bj30FtS5/5.png" alt="5" border="0"></td>
-    <td width="50%"><img src="https://i.ibb.co/hxRvjw51/image.png" alt="image" border="0"></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="https://i.ibb.co/jkWsF8q1/image.png" alt="image" border="0"></td>
-    <td width="50%"><img src="https://i.ibb.co/XrnfXHx7/image.png" alt="image" border="0"></td>
-  </tr>
-</table>
+## 许可证
 
-## 文档
-
-- [快速开始](docs/content/docs/overview/quick-start.mdx)
-- [功能介绍](docs/content/docs/overview/features.mdx)
-- [Render 部署](docs/content/docs/overview/render.mdx)
-- [Docker 部署](docs/content/docs/overview/docker.mdx)
-- [画布节点操作手册](docs/content/docs/canvas/canvas-node-manual.mdx)
-- [画布快捷键](docs/content/docs/canvas/canvas-shortcuts.mdx)
-- [贡献者协议](CLA.md)
-- [漏洞提交](SECURITY.md)
-- [待办事项](docs/content/docs/progress/todo.mdx)
-- [本地 Canvas Agent](canvas-agent/README.md)
-- [Codex app 插件](plugins/infinite-canvas)
-
-## 赞助支持
-
-<div align="center">
-
-如果这个项目对你有帮助，欢迎通过爱发电赞助支持，你的每一份鼓励都是持续更新的动力！
-
-<br>
-
-<a href="https://ifdian.net/a/basketikun">
-  <img src="https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-%E8%B5%9E%E5%8A%A9%E4%BD%9C%E8%80%85-946ce6?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0xMiAyMS4zNWwtMS40NS0xLjMyQzUuNCAxNS4zNiAyIDEyLjI4IDIgOC41IDIgNS40MiA0LjQyIDMgNy41IDNjMS43NCAwIDMuNDEuODEgNC41IDIuMDlDMTMuMDkgMy44MSAxNC43NiAzIDE2LjUgMyAxOS41OCAzIDIyIDUuNDIgMjIgOC41YzAgMy43OC0zLjQgNi44Ni04LjU1IDExLjU0TDEyIDIxLjM1eiIvPjwvc3ZnPg==&logoColor=white" alt="爱发电赞助" />
-</a>
-
-<br>
-<br>
-
-</div>
-
-## 社区支持
-
-学 AI，上 L 站：[LinuxDO](https://linux.do/)
-
-点击链接加入群聊【AI开源交流】：https://qm.qq.com/q/DFnKzZ807u
-
-## 开源协议
-
-本项目使用 GNU Affero General Public License v3.0，见 [LICENSE](LICENSE)。
-
-## Star History
-
-<a href="https://www.star-history.com/?repos=basketikun%2Finfinite-canvas&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=basketikun/infinite-canvas&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=basketikun/infinite-canvas&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=basketikun/infinite-canvas&type=date&legend=top-left" />
- </picture>
-</a>
+基于 basketikun 的 infinite-canvas 二次开发（2026 年 7 月起），遵循 [AGPL-3.0](LICENSE)。
