@@ -42,11 +42,25 @@ export function useDemoCanvasMenu(): NonNullable<MenuProps["items"]> {
             ].join(""),
             okText: current ? "更新" : "设为示例",
             cancelText: "取消",
-            onOk: () => publishDemoCanvas(project, prepared).then(() => done(current ? "体验示例画布已更新" : "已设为体验示例画布"), (error: Error) => void message.error(error.message)),
+            onOk: () =>
+                publishDemoCanvas(project, prepared).then(
+                    () => done(current ? "体验示例画布已更新" : "已设为体验示例画布"),
+                    (error: Error) => void message.error(error.message),
+                ),
         });
     };
 
     const items: NonNullable<MenuProps["items"]> = [{ type: "divider" }, { key: "demo-canvas", icon: <Presentation className="size-4" />, label: current ? "更新体验示例画布" : "设为体验示例画布", onClick: () => void publish() }];
-    if (current) items.push({ key: "demo-canvas-off", icon: <X className="size-4" />, label: "取消体验示例画布", onClick: () => void deleteDemoCanvas().then(() => done("已取消体验示例画布"), (error: Error) => void message.error(error.message)) });
+    if (current)
+        items.push({
+            key: "demo-canvas-off",
+            icon: <X className="size-4" />,
+            label: "取消体验示例画布",
+            onClick: () =>
+                void deleteDemoCanvas().then(
+                    () => done("已取消体验示例画布"),
+                    (error: Error) => void message.error(error.message),
+                ),
+        });
     return items;
 }

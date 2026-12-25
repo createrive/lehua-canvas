@@ -203,14 +203,7 @@ export function create(kit) {
         const a = eio(seg(b, TITLE, TITLE + 0.8));
         if (a <= 0) return;
         const y = 118 + 16 * (1 - a);
-        const parts = [
-            ["乐画", 600, "#fff"],
-            ["  ·  ", 400, C.muted],
-            ["createrive", 500, C.violetSoft],
-            ["  ×  ", 400, C.muted],
-            ["LOGO"],
-            ["Claude", 600, C.orange],
-        ];
+        const parts = [["乐画", 600, "#fff"], ["  ·  ", 400, C.muted], ["createrive", 500, C.violetSoft], ["  ×  ", 400, C.muted], ["LOGO"], ["Claude", 600, C.orange]];
         const size = 48;
         ctx.letterSpacing = "2px";
         const widths = parts.map(([s, wt]) => {

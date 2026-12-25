@@ -36,17 +36,7 @@ export function isTransientRequestError(error: unknown) {
  * - 离线 → 完全挂起，等 online 事件，这段时间不计进任何计时器。
  * - deadlineMs 算的是"任务保持进行中"的时长，不含我们连问都问不到的那段（blockedMs）。
  */
-export async function pollUntilSettled<T>({
-    poll,
-    intervalMs,
-    deadlineMs,
-    signal,
-}: {
-    poll: () => Promise<TaskPollState<T>>;
-    intervalMs: number;
-    deadlineMs: number;
-    signal?: AbortSignal;
-}): Promise<PollOutcome<T>> {
+export async function pollUntilSettled<T>({ poll, intervalMs, deadlineMs, signal }: { poll: () => Promise<TaskPollState<T>>; intervalMs: number; deadlineMs: number; signal?: AbortSignal }): Promise<PollOutcome<T>> {
     const startedAt = Date.now();
     // 退避上限跟着轮询间隔走，不用一个固定的大数：任务本身可能一分钟就出图了，等 30 秒才去问
     // 一次，出图和看见之间就白白差半分钟。

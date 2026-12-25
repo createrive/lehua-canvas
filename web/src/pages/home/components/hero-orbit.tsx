@@ -73,20 +73,10 @@ export function HeroOrbit({ prompts, onOpenLibrary }: { prompts: ShowcaseItem[];
         <div ref={containerRef} className="relative aspect-square w-full [perspective:1200px]">
             <div className="pointer-events-none absolute left-1/2 top-1/2 size-[66%] -translate-x-1/2 -translate-y-1/2 rounded-full home-hero-ring" />
             <div className="pointer-events-none absolute left-1/2 top-1/2 size-[52%] -translate-x-1/2 -translate-y-1/2 rounded-full home-hero-ring-inner" />
-            <div
-                className="pointer-events-none absolute bottom-[6%] left-1/2 h-[16%] w-[70%] -translate-x-1/2 rounded-[50%] blur-2xl"
-                style={{ background: "radial-gradient(ellipse at center, rgba(124,92,255,0.5), transparent 70%)" }}
-            />
+            <div className="pointer-events-none absolute bottom-[6%] left-1/2 h-[16%] w-[70%] -translate-x-1/2 rounded-[50%] blur-2xl" style={{ background: "radial-gradient(ellipse at center, rgba(124,92,255,0.5), transparent 70%)" }} />
 
             {/* Sits above the ring but below the cards, so the figure reads as standing inside the portal. */}
-            <img
-                src="/hero-figure.webp"
-                alt=""
-                aria-hidden="true"
-                width={412}
-                height={1200}
-                className="home-hero-figure pointer-events-none absolute bottom-0 left-1/2 h-[62%] w-auto -translate-x-1/2"
-            />
+            <img src="/hero-figure.webp" alt="" aria-hidden="true" width={412} height={1200} className="home-hero-figure pointer-events-none absolute bottom-0 left-1/2 h-[62%] w-auto -translate-x-1/2" />
 
             {SLOTS.map((slot, index) => {
                 const prompt = prompts[index];
@@ -98,10 +88,7 @@ export function HeroOrbit({ prompts, onOpenLibrary }: { prompts: ShowcaseItem[];
                         style={{ top: slot.top, left: slot.left, width: slot.width, ["--depth" as string]: slot.depth }}
                     >
                         <div className="home-hero-card-float" style={{ ["--dur" as string]: `${6 + (index % 5) * 1.3}s`, ["--delay" as string]: `-${index * 0.7}s` }}>
-                            <div
-                                className="overflow-hidden rounded-xl border border-white/10 bg-white/5 shadow-[0_18px_50px_-20px_rgba(0,0,0,0.9)]"
-                                style={{ aspectRatio: slot.ratio }}
-                            >
+                            <div className="overflow-hidden rounded-xl border border-white/10 bg-white/5 shadow-[0_18px_50px_-20px_rgba(0,0,0,0.9)]" style={{ aspectRatio: slot.ratio }}>
                                 {prompt ? (
                                     <img src={prompt.image} alt={prompt.title} width={480} height={640} loading="eager" decoding="async" fetchPriority={slot.depth >= 0.75 ? "high" : "auto"} className="size-full object-cover" />
                                 ) : (

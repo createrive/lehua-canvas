@@ -112,10 +112,7 @@ export function ShowcaseMarquee({ items, onOpen }: { items: Item[]; onOpen: (ind
                                             tabIndex={copy ? -1 : undefined}
                                             onClick={() => onOpen(index)}
                                             onPointerEnter={(event) => event.pointerType === "mouse" && setActive(key)}
-                                            className={cn(
-                                                "group relative h-full shrink-0 cursor-pointer overflow-hidden rounded-xl bg-stone-100 text-left transition-opacity duration-500 dark:bg-stone-900",
-                                                active && active !== key && "opacity-45",
-                                            )}
+                                            className={cn("group relative h-full shrink-0 cursor-pointer overflow-hidden rounded-xl bg-stone-100 text-left transition-opacity duration-500 dark:bg-stone-900", active && active !== key && "opacity-45")}
                                             style={{ aspectRatio: `${item.width} / ${item.height}` }}
                                         >
                                             {near ? <img src={item.image} alt={item.title} decoding="async" className="size-full object-cover transition duration-700 group-hover:scale-[1.04]" /> : null}

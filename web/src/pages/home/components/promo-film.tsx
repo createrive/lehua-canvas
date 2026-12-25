@@ -159,7 +159,13 @@ export function PromoFilm() {
                     paused ? "opacity-100" : "opacity-0",
                 )}
             >
-                <button type="button" onClick={togglePlay} aria-label={paused ? "播放" : "暂停"} title={paused ? "播放" : "暂停"} className="inline-flex size-8 shrink-0 items-center justify-center rounded-full transition hover:bg-white/15 hover:text-white">
+                <button
+                    type="button"
+                    onClick={togglePlay}
+                    aria-label={paused ? "播放" : "暂停"}
+                    title={paused ? "播放" : "暂停"}
+                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-full transition hover:bg-white/15 hover:text-white"
+                >
                     {paused ? <Play className="size-4 fill-current" /> : <Pause className="size-4 fill-current" />}
                 </button>
                 <div
@@ -175,7 +181,13 @@ export function PromoFilm() {
                         <div ref={barRef} className="h-full w-0 rounded-full bg-gradient-to-r from-violet-400 to-orange-300" />
                     </div>
                 </div>
-                <button type="button" onClick={toggleSound} aria-label={sound ? "关闭声音" : "打开声音"} title={sound ? "关闭声音" : "打开声音"} className="inline-flex size-8 shrink-0 items-center justify-center rounded-full transition hover:bg-white/15 hover:text-white">
+                <button
+                    type="button"
+                    onClick={toggleSound}
+                    aria-label={sound ? "关闭声音" : "打开声音"}
+                    title={sound ? "关闭声音" : "打开声音"}
+                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-full transition hover:bg-white/15 hover:text-white"
+                >
                     {sound ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
                 </button>
             </div>

@@ -31,11 +31,7 @@ export function ConfigPromptSources() {
     const intervalOptions = PROMPT_SOURCE_INTERVALS.map((value) => ({ value, label: intervalLabel(value) }));
 
     const invalidatePrompts = async () => {
-        await Promise.all([
-            queryClient.invalidateQueries({ queryKey: ["prompts"] }),
-            queryClient.invalidateQueries({ queryKey: ["side-panel-prompts"] }),
-            queryClient.invalidateQueries({ queryKey: STATUS_QUERY_KEY }),
-        ]);
+        await Promise.all([queryClient.invalidateQueries({ queryKey: ["prompts"] }), queryClient.invalidateQueries({ queryKey: ["side-panel-prompts"] }), queryClient.invalidateQueries({ queryKey: STATUS_QUERY_KEY })]);
     };
 
     const handleSave = (source: PromptSource) => {
@@ -99,7 +95,14 @@ export function ConfigPromptSources() {
                     const status = statusQuery.data?.[source.id];
                     return (
                         <div key={source.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-stone-200 px-4 py-3 dark:border-stone-800">
-                            <Switch size="small" checked={source.enabled} onChange={(checked) => { toggleSource(source.id, checked); void invalidatePrompts(); }} />
+                            <Switch
+                                size="small"
+                                checked={source.enabled}
+                                onChange={(checked) => {
+                                    toggleSource(source.id, checked);
+                                    void invalidatePrompts();
+                                }}
+                            />
                             <div className="min-w-[220px] flex-1">
                                 <div className="flex min-w-0 items-center gap-2">
                                     <span className="truncate text-sm font-semibold">{source.name}</span>
@@ -110,7 +113,17 @@ export function ConfigPromptSources() {
                                         {source.homepage || source.url}
                                     </a>
                                     <span className="tabular-nums">{status?.count ?? 0} 条</span>
-                                    {status?.lastError ? <Tag color="error" className="m-0 text-[10px]" title={status.lastError}>失败</Tag> : status?.lastSuccessAt ? <Tag color="success" className="m-0 text-[10px]">正常</Tag> : <Tag className="m-0 text-[10px]">未同步</Tag>}
+                                    {status?.lastError ? (
+                                        <Tag color="error" className="m-0 text-[10px]" title={status.lastError}>
+                                            失败
+                                        </Tag>
+                                    ) : status?.lastSuccessAt ? (
+                                        <Tag color="success" className="m-0 text-[10px]">
+                                            正常
+                                        </Tag>
+                                    ) : (
+                                        <Tag className="m-0 text-[10px]">未同步</Tag>
+                                    )}
                                     <span>{status?.lastSuccessAt ? `上次成功 ${formatTime(status.lastSuccessAt)}` : "尚未拉取"}</span>
                                 </div>
                             </div>
@@ -121,8 +134,16 @@ export function ConfigPromptSources() {
                                 <Button size="small" icon={<RefreshCw className="size-3.5" />} loading={refreshingId === source.id} onClick={() => void handleRefreshOne(source)}>
                                     立即拉取
                                 </Button>
-                                {!source.builtIn ? <Button size="small" icon={<Pencil className="size-3.5" />} onClick={() => setEditingSource(source)}>编辑来源</Button> : null}
-                                {!source.builtIn ? <Button size="small" danger icon={<Trash2 className="size-3.5" />} onClick={() => handleDelete(source)}>删除</Button> : null}
+                                {!source.builtIn ? (
+                                    <Button size="small" icon={<Pencil className="size-3.5" />} onClick={() => setEditingSource(source)}>
+                                        编辑来源
+                                    </Button>
+                                ) : null}
+                                {!source.builtIn ? (
+                                    <Button size="small" danger icon={<Trash2 className="size-3.5" />} onClick={() => handleDelete(source)}>
+                                        删除
+                                    </Button>
+                                ) : null}
                             </div>
                         </div>
                     );

@@ -31,10 +31,7 @@ export default function IndexPage() {
     return (
         <main id="home-scroll" className="relative h-full overflow-y-auto bg-background text-stone-950 dark:text-stone-100">
             <section className="home-hero relative flex min-h-dvh flex-col pt-12 overflow-hidden">
-                <div
-                    className="pointer-events-none absolute inset-0"
-                    style={{ background: "radial-gradient(120% 80% at 70% 30%, rgba(76,58,214,0.28), transparent 60%), radial-gradient(90% 70% at 20% 90%, rgba(217,70,168,0.14), transparent 65%)" }}
-                />
+                <div className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(120% 80% at 70% 30%, rgba(76,58,214,0.28), transparent 60%), radial-gradient(90% 70% at 20% 90%, rgba(217,70,168,0.14), transparent 65%)" }} />
                 <div className="pointer-events-none absolute inset-0 opacity-40 [background-image:linear-gradient(rgba(255,255,255,.04)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.04)_1px,transparent_1px)] [background-size:56px_56px]" />
 
                 <div className="relative mx-auto grid w-full max-w-7xl flex-1 items-center gap-8 px-6 py-10 lg:grid-cols-[0.95fr_1.05fr] lg:gap-6 lg:py-4">
@@ -52,8 +49,7 @@ export default function IndexPage() {
                             </h1>
 
                             <p className="mt-4 -mr-[0.12em] text-2xl font-medium tracking-[0.12em] xl:text-3xl">
-                                把
-                                <span className="bg-gradient-to-r from-violet-400 to-fuchsia-400 bg-clip-text text-transparent"> 想法 </span>
+                                把<span className="bg-gradient-to-r from-violet-400 to-fuchsia-400 bg-clip-text text-transparent"> 想法 </span>
                                 画出来
                             </p>
                         </div>
@@ -69,11 +65,7 @@ export default function IndexPage() {
                                 开始创作
                                 <ArrowRight className="size-4" />
                             </button>
-                            <button
-                                type="button"
-                                onClick={() => navigate("/image")}
-                                className="rounded-xl border border-white/15 bg-white/5 px-6 py-3 text-sm font-medium text-[var(--hero-text)] transition hover:border-white/30 hover:bg-white/10"
-                            >
+                            <button type="button" onClick={() => navigate("/image")} className="rounded-xl border border-white/15 bg-white/5 px-6 py-3 text-sm font-medium text-[var(--hero-text)] transition hover:border-white/30 hover:bg-white/10">
                                 生图工作台
                             </button>
                         </div>

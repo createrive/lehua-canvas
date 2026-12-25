@@ -15,8 +15,32 @@ const GPT_IMAGE_2 = "gpt-image-2";
 
 // 答辩 PPT 第 7 页的排版，只画灰条不写字：[左, 上, 宽, 高]，都是百分比。
 const oldSlide = [
-    [5, 5, 30, 4.5], [7, 20, 14, 3.4], [7, 27, 39, 2], [7, 31, 39, 2], [7, 35, 30, 2], [7, 40, 5, 2.4], [14, 40, 27, 2], [7, 53, 12, 3.4], [7, 60, 39, 2], [7, 64, 19, 2], [7, 70, 5, 2.4], [14, 70, 15, 2], [7, 75, 5, 2.4],
-    [14, 75, 15, 2], [52, 20, 12, 3.4], [52, 27, 42, 2], [52, 31, 42, 2], [52, 35, 36, 2], [52, 43, 9, 2.6], [63, 43, 28, 2], [52, 53, 9, 2.6], [63, 53, 29, 2], [63, 57, 13, 2], [52, 65, 9, 2.6], [63, 65, 29, 2], [52, 76, 38, 2],
+    [5, 5, 30, 4.5],
+    [7, 20, 14, 3.4],
+    [7, 27, 39, 2],
+    [7, 31, 39, 2],
+    [7, 35, 30, 2],
+    [7, 40, 5, 2.4],
+    [14, 40, 27, 2],
+    [7, 53, 12, 3.4],
+    [7, 60, 39, 2],
+    [7, 64, 19, 2],
+    [7, 70, 5, 2.4],
+    [14, 70, 15, 2],
+    [7, 75, 5, 2.4],
+    [14, 75, 15, 2],
+    [52, 20, 12, 3.4],
+    [52, 27, 42, 2],
+    [52, 31, 42, 2],
+    [52, 35, 36, 2],
+    [52, 43, 9, 2.6],
+    [63, 43, 28, 2],
+    [52, 53, 9, 2.6],
+    [63, 53, 29, 2],
+    [63, 57, 13, 2],
+    [52, 65, 9, 2.6],
+    [63, 65, 29, 2],
+    [52, 76, 38, 2],
 ];
 
 const legend = [
@@ -56,7 +80,14 @@ const pages: { name: string; source: string; point: string; talk: string; figure
         figures: [
             { name: "图 3-1　抵御", how: "在图 2 上局部编辑，圈中央平台和六座主桥", model: GPT_IMAGE_2, prompt: PROMPTS.resist, note: "返工最多的一张，过程单独写在下面。" },
             { name: "图 3-2　恢复", how: "在图 3-1 上局部编辑，圈外围的两处空隙", model: GPT_IMAGE_2, prompt: PROMPTS.recover, draft: "draft-joint", note: "第一版有座新桥，接到平台的那一端糊成一片。我只圈接口，又补了一次。" },
-            { name: "图 3-3　适应", how: "在图 3-2 上局部编辑，圈左下角、右下角和中央大楼", model: GPT_IMAGE_2, prompt: PROMPTS.adapt, draft: "draft-no-bridge", note: "第一版新平台是孤岛：桥画到了圈外，被换回了原图。后来把中间那段空隙也圈进去，桥才接上。" },
+            {
+                name: "图 3-3　适应",
+                how: "在图 3-2 上局部编辑，圈左下角、右下角和中央大楼",
+                model: GPT_IMAGE_2,
+                prompt: PROMPTS.adapt,
+                draft: "draft-no-bridge",
+                note: "第一版新平台是孤岛：桥画到了圈外，被换回了原图。后来把中间那段空隙也圈进去，桥才接上。",
+            },
         ],
         extra: <Rework />,
     },
@@ -72,7 +103,12 @@ const pages: { name: string; source: string; point: string; talk: string; figure
         extra: (
             <p className="!mt-4 !mb-0 text-sm leading-7 text-stone-600 dark:text-stone-400">
                 相关的经典研究是 Uzzi（1997）：合作关系嵌得过深，企业反而
-                <a href="https://www.kellogg.northwestern.edu/academics-research/research/detail/1997/social-structure-and-competition-in-interfirm-networks-the-paradox" target="_blank" rel="noopener noreferrer" className="text-violet-600 underline underline-offset-4 dark:text-violet-400">
+                <a
+                    href="https://www.kellogg.northwestern.edu/academics-research/research/detail/1997/social-structure-and-competition-in-interfirm-networks-the-paradox"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-violet-600 underline underline-offset-4 dark:text-violet-400"
+                >
                     更容易受外部冲击
                 </a>
                 。
@@ -347,7 +383,8 @@ export default function CasePage() {
                             <Section id="canvas" title="完整出图流程在示例画布里">
                                 <div className={cn(cardClass, "p-6")}>
                                     <div className="leading-7 text-stone-700 dark:text-stone-300">
-                                        画布名称是<b className="text-stone-950 dark:text-stone-50">「示例：创新联合体韧性汇报」</b>。从左往右就是出图的顺序：汇报原文、画面描述、初稿、定稿。6 张废稿都留着，图下面写了为什么不用。你可以直接接着改，改坏了也不影响原来那份。建议用电脑打开。
+                                        画布名称是<b className="text-stone-950 dark:text-stone-50">「示例：创新联合体韧性汇报」</b>。从左往右就是出图的顺序：汇报原文、画面描述、初稿、定稿。6
+                                        张废稿都留着，图下面写了为什么不用。你可以直接接着改，改坏了也不影响原来那份。建议用电脑打开。
                                     </div>
                                     <div className="mt-5">{canvasLink("bg-gradient-to-r from-violet-600 to-indigo-600 !text-white hover:from-violet-500 hover:to-indigo-500")}</div>
                                 </div>

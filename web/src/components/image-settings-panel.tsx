@@ -259,7 +259,9 @@ export function ImageSettingsPanel({ config, onConfigChange, theme, showTitle = 
                                     onMouseDown={(event) => event.stopPropagation()}
                                 />
                             </label>
-                            <div className="px-2 text-xs" style={{ color: customError ? "#f87171" : theme.node.muted }}>{customError || "输入 宽:高，比例不超过 3:1"}</div>
+                            <div className="px-2 text-xs" style={{ color: customError ? "#f87171" : theme.node.muted }}>
+                                {customError || "输入 宽:高，比例不超过 3:1"}
+                            </div>
                         </div>
                     ) : null}
                 </div>
@@ -432,8 +434,11 @@ function normalizeAspectValue(size: string, options: typeof aspectOptions = shar
     const ratio = match ? Number(match[1]) / Math.max(1, Number(match[2])) : Number(custom?.width) / Math.max(1, Number(custom?.height));
     return options
         .filter((item) => item.value !== "auto")
-        .reduce((best, item) => {
-            const distance = Math.abs(item.width / Math.max(1, item.height) - ratio);
-            return distance < best.distance ? { value: item.value, distance } : best;
-        }, { value: "1:1", distance: Number.POSITIVE_INFINITY }).value;
+        .reduce(
+            (best, item) => {
+                const distance = Math.abs(item.width / Math.max(1, item.height) - ratio);
+                return distance < best.distance ? { value: item.value, distance } : best;
+            },
+            { value: "1:1", distance: Number.POSITIVE_INFINITY },
+        ).value;
 }

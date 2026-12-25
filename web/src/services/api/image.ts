@@ -278,13 +278,7 @@ const GPT_IMAGE_25_MAX_REFERENCES = 9;
 // The Gemini image models' ratios (Gemini-format channels included): the shared presets plus 21:9.
 // "auto" is expressed by sending no size.
 const GEMINI_RATIO_OPTIONS = [...IMAGE_RATIO_OPTIONS, { value: "21:9", width: 21, height: 9 }];
-const NANO_BANANA_3_RATIO_OPTIONS = [
-    ...GEMINI_RATIO_OPTIONS,
-    { value: "1:4", width: 1, height: 4 },
-    { value: "4:1", width: 4, height: 1 },
-    { value: "1:8", width: 1, height: 8 },
-    { value: "8:1", width: 8, height: 1 },
-];
+const NANO_BANANA_3_RATIO_OPTIONS = [...GEMINI_RATIO_OPTIONS, { value: "1:4", width: 1, height: 4 }, { value: "4:1", width: 4, height: 1 }, { value: "1:8", width: 1, height: 8 }, { value: "8:1", width: 8, height: 1 }];
 
 // The Adobe Firefly async families on this relay (gpt-image and the Gemini image models) share the
 // same call convention: async task, result fetched via the /content endpoint.
@@ -1357,11 +1351,19 @@ function parseGeminiImagePayload(payload: GeminiPayload) {
         .map((part) => part.inlineData || (part.inline_data ? { mimeType: part.inline_data.mimeType || part.inline_data.mime_type, data: part.inline_data.data } : undefined))
         .filter((data) => data?.data)
         .pop();
-    const image = inlineData ? `data:${inlineData.mimeType || "image/png"};base64,${inlineData.data}` : parts.map((part) => part.fileData?.fileUri).filter(Boolean).pop();
+    const image = inlineData
+        ? `data:${inlineData.mimeType || "image/png"};base64,${inlineData.data}`
+        : parts
+              .map((part) => part.fileData?.fileUri)
+              .filter(Boolean)
+              .pop();
     if (image) return [{ id: nanoid(), dataUrl: image }];
     const blocked = candidates.map((candidate) => candidate.finishReason).find((reason) => reason && reason !== "STOP");
     if (blocked) throw new Error(`Gemini 中途拒绝生成（${blocked}），换个说法再试`);
-    const text = parts.map((part) => part.text || "").join("").trim();
+    const text = parts
+        .map((part) => part.text || "")
+        .join("")
+        .trim();
     if (text) throw new Error(`Gemini 没有出图，模型回复：${text.slice(0, 300)}`);
     throw new Error("Gemini 没有返回图片，多半是被内容审核拦下（不计费），可以直接重试");
 }

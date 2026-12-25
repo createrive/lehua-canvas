@@ -149,7 +149,16 @@ export function create(kit) {
         kit.panel(TERM, { sw, sh, border: `rgba(217,119,87,${0.18 + 0.2 * pulse(b, 2.9, 3.4)})` }, (ww) => {
             kit.text("zsh — lehua-canvas", ww / 2, 18, 14, 500, C.muted, { mono: true, align: "center", alpha: 0.7 });
             const typed = "claude".slice(0, b < 1 ? 0 : Math.min(6, Math.floor((b - 1) / 0.16) + 1));
-            const end = mono([["~/lehua-canvas ", C.violetSoft], ["$ ", C.muted], [typed, "#fff"]], 32, 78, 24);
+            const end = mono(
+                [
+                    ["~/lehua-canvas ", C.violetSoft],
+                    ["$ ", C.muted],
+                    [typed, "#fff"],
+                ],
+                32,
+                78,
+                24,
+            );
             if (b < 2) caret(end, 78);
             if (b >= 2.05) {
                 ctx.strokeStyle = `rgba(217,119,87,${0.75 * seg(b, 2.05, 2.3)})`;

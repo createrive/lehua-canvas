@@ -1,14 +1,8 @@
-.next
 node_modules
 dist
-build
 coverage
-bun.lock
+package-lock.json
+*.md
 *.log
-*.ico
-*.png
-*.jpg
-*.jpeg
-*.gif
-*.webp
-*.svg
+# 由 scripts/ 里的脚本生成
+src/pages/home/showcase-manifest.json

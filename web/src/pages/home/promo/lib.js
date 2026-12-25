@@ -279,7 +279,15 @@ export function createKit(ctx, images) {
         ctx.shadowBlur = 10;
         ctx.shadowOffsetY = 3;
         ctx.beginPath();
-        [[0, 0], [0, 33], [8.5, 25.5], [14, 38], [20, 35.5], [14.5, 23.5], [25, 23.5]].forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+        [
+            [0, 0],
+            [0, 33],
+            [8.5, 25.5],
+            [14, 38],
+            [20, 35.5],
+            [14.5, 23.5],
+            [25, 23.5],
+        ].forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
         ctx.closePath();
         ctx.fillStyle = C.violet;
         ctx.fill();

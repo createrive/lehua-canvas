@@ -14,8 +14,16 @@ function textOf(node: ReactNode): string {
 
 const components: Components = {
     h1: ({ children }) => <h1 className="mb-4 text-3xl font-semibold text-stone-950 dark:text-stone-50">{children}</h1>,
-    h2: ({ children }) => <h2 id={textOf(children)} className="mt-12 mb-4 scroll-mt-6 border-b border-stone-200 pb-2 text-2xl font-semibold text-stone-950 dark:border-stone-800 dark:text-stone-50">{children}</h2>,
-    h3: ({ children }) => <h3 id={textOf(children)} className="mt-8 mb-3 scroll-mt-6 text-lg font-semibold text-stone-950 dark:text-stone-50">{children}</h3>,
+    h2: ({ children }) => (
+        <h2 id={textOf(children)} className="mt-12 mb-4 scroll-mt-6 border-b border-stone-200 pb-2 text-2xl font-semibold text-stone-950 dark:border-stone-800 dark:text-stone-50">
+            {children}
+        </h2>
+    ),
+    h3: ({ children }) => (
+        <h3 id={textOf(children)} className="mt-8 mb-3 scroll-mt-6 text-lg font-semibold text-stone-950 dark:text-stone-50">
+            {children}
+        </h3>
+    ),
     p: ({ children }) => <p className="my-3 leading-7 text-stone-700 dark:text-stone-300">{children}</p>,
     ul: ({ children }) => <ul className="my-3 list-disc space-y-1.5 pl-6 leading-7 text-stone-700 dark:text-stone-300">{children}</ul>,
     ol: ({ children }) => <ol className="my-3 list-decimal space-y-1.5 pl-6 leading-7 text-stone-700 dark:text-stone-300">{children}</ol>,
