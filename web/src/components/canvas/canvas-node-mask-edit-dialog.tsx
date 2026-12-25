@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Button, Input, Modal, Select, Slider } from "antd";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Button, Input, Modal, Slider } from "antd";
 import { Brush, Eraser, RotateCcw, WandSparkles, X } from "lucide-react";
 
+import { ModelPicker } from "@/components/model-picker";
 import { readImageMeta } from "@/lib/image-utils";
-import { modelOptionName } from "@/stores/use-config-store";
+import { supportsMaskEdit } from "@/services/api/image";
+import { useEffectiveConfig } from "@/stores/use-config-store";
 
 export type CanvasImageMaskEditPayload = {
     prompt: string;
@@ -17,7 +19,7 @@ const defaultBrushSize = 100;
 const maskFillColor = "rgba(37, 99, 235, .38)";
 const maskBorderColor = "rgba(255, 255, 255, .72)";
 
-export function CanvasNodeMaskEditDialog({ dataUrl, open, models = [], defaultModel = "", onClose, onConfirm }: { dataUrl: string; open: boolean; models?: string[]; defaultModel?: string; onClose: () => void; onConfirm: (payload: CanvasImageMaskEditPayload) => void }) {
+export function CanvasNodeMaskEditDialog({ dataUrl, open, sourceModel = "", onClose, onConfirm }: { dataUrl: string; open: boolean; sourceModel?: string; onClose: () => void; onConfirm: (payload: CanvasImageMaskEditPayload) => void }) {
     const maskCanvasRef = useRef<HTMLCanvasElement>(null);
     const previewCanvasRef = useRef<HTMLCanvasElement>(null);
     const drawingRef = useRef<{ active: boolean; last: { x: number; y: number } | null }>({ active: false, last: null });
@@ -25,12 +27,13 @@ export function CanvasNodeMaskEditDialog({ dataUrl, open, models = [], defaultMo
     const [prompt, setPrompt] = useState("");
     const [brushSize, setBrushSize] = useState(defaultBrushSize);
     const [mode, setMode] = useState<DrawMode>("paint");
-    const [model, setModel] = useState(defaultModel);
     const [error, setError] = useState("");
+    const effectiveConfig = useEffectiveConfig();
 
-    // Masked edits fix quality=high and derive size from the source ratio, so model is the only free
-    // knob. Offer every image model plus the source's own model, even if it's no longer in the list.
-    const modelOptions = [...new Set([defaultModel, ...models].filter(Boolean))].map((value) => ({ value, label: modelOptionName(value) }));
+    // 画质固定为高、比例跟原图走，能选的只有模型，只列收蒙版的。默认用出这张图的模型，它不收就用默认生图模型。
+    const config = useMemo(() => ({ ...effectiveConfig, imageModels: effectiveConfig.imageModels.filter((item) => supportsMaskEdit(effectiveConfig, item)) }), [effectiveConfig]);
+    const defaultModel = [sourceModel, config.imageModel].find((item) => config.imageModels.includes(item)) || config.imageModels[0] || "";
+    const [model, setModel] = useState(defaultModel);
 
     useEffect(() => {
         if (!open) return;
@@ -100,6 +103,7 @@ export function CanvasNodeMaskEditDialog({ dataUrl, open, models = [], defaultMo
     const submit = () => {
         const nextPrompt = prompt.trim();
         const canvas = maskCanvasRef.current;
+        if (!model) return setError("已选的模型都不支持局部编辑，请先到「配置」里勾选 gpt-image-2");
         if (!nextPrompt) return setError("请输入修改要求");
         if (!canvas) return;
         if (!canvasHasPaint(canvas)) return setError("请先涂抹局部区域");
@@ -136,12 +140,10 @@ export function CanvasNodeMaskEditDialog({ dataUrl, open, models = [], defaultMo
                         <div className="mt-2 text-sm opacity-60">{image ? `${image.width} x ${image.height}px` : "读取中"}</div>
                     </div>
 
-                    {modelOptions.length ? (
-                        <div className="space-y-2">
-                            <div className="text-sm font-medium opacity-75">模型</div>
-                            <Select className="w-full" value={model} onChange={setModel} options={modelOptions} popupMatchSelectWidth={false} />
-                        </div>
-                    ) : null}
+                    <div className="space-y-2">
+                        <div className="text-sm font-medium opacity-75">模型</div>
+                        <ModelPicker config={config} value={model} onChange={setModel} capability="image" fullWidth placeholder="没有支持局部编辑的模型" />
+                    </div>
 
                     <div className="grid grid-cols-2 gap-2">
                         <Button type={mode === "paint" ? "primary" : "default"} icon={<Brush className="size-4" />} onClick={() => setMode("paint")}>

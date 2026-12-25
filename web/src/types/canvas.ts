@@ -58,6 +58,8 @@ export type CanvasNodeMetadata = {
     audioSpeed?: string;
     audioInstructions?: string;
     references?: string[];
+    /** 局部编辑的圈选范围（透明处是要改的），失败重试要用，出图后就清掉。 */
+    mask?: { storageKey: string };
     naturalWidth?: number;
     naturalHeight?: number;
     freeResize?: boolean;

@@ -91,7 +91,8 @@ type GeminiStreamState = { buffer: string; text: string; toolCalls: ResponseTool
 type RequestOptions = { signal?: AbortSignal };
 /** 任务在 /images/{kind}/{id} 查：沧源的 Midjourney 用 tasks，其余跟着创建时的端点。 */
 export type ImageTaskKind = "generations" | "edits" | "tasks";
-export type GeneratedImageItem = { id: string; dataUrl: string };
+/** outsideChanged：局部编辑的圈外没能换回原图，这张是模型直接出的。 */
+export type GeneratedImageItem = { id: string; dataUrl: string; outsideChanged?: boolean };
 
 /**
  * 一个能活过页面刷新的上游任务。
@@ -458,6 +459,17 @@ export function supportsImageBackground(config: AiConfig, model = config.model) 
 }
 
 /**
+ * 能不能用蒙版做局部编辑，弹窗的模型列表和请求共用。Gemini 图像模型和 Midjourney 都不收蒙版；沧源的 gpt-image
+ * 只有 gpt-image-2 收：2.6-sunburst 实测任务失败（The mask parameter is not supported），2.5 两个和 2.6-flare
+ * 没测过，先按不支持算。怪兽、龙虾的同名模型走 OpenAI 原生 /images/edits，官方文档写明收蒙版，照常列出。
+ */
+export function supportsMaskEdit(config: AiConfig, model: string) {
+    const requestConfig = resolveModelRequestConfig(config, model);
+    if (requestConfig.apiFormat === "gemini" || isMidjourneyImageModel(requestConfig) || isGeminiQualityTierModel(requestConfig.model)) return false;
+    return isSyncImageConfig(requestConfig) || !isGptImage25Model(requestConfig);
+}
+
+/**
  * 一次请求预留几个结果位：Midjourney 4 张、V9 的 4K 只有 1 张（提示词里的 --v / --hd 会改变这一点，所以要带上
  * prompt）；nano-banana-3 拆图按最多层数 +1（回包可能另带一张合成图）；其余 1 张。
  */
@@ -715,6 +727,43 @@ async function hostedMaskEditPair(source: ReferenceImage, mask: ReferenceImage) 
     const pair = await prepareMaskEditImages(await imageToDataUrl(source), mask.dataUrl);
     const [image, maskUrl] = await Promise.all([toHostedImageUrl(pair.image), toHostedImageUrl(pair.mask)]);
     return { image, mask: maskUrl };
+}
+
+/**
+ * 蒙版对模型只是提示：整张图都会重画，圈外的颜色、灯光常跟着变（gpt-image-2 实测圈外 26% 的像素明显变了），
+ * 但构图逐处对齐。所以只取圈内，圈外换回原图，结果和原图一样大。
+ */
+async function restoreOutsideMask(source: ReferenceImage, edited: GeneratedImageItem, mask: ReferenceImage): Promise<GeneratedImageItem> {
+    const [sourceImage, editedImage, maskImage] = await Promise.all([await imageToDataUrl(source), await imageToDataUrl(edited), mask.dataUrl].map((src) => loadImageElement(src)));
+    const { naturalWidth: width, naturalHeight: height } = sourceImage;
+    // 比例对不上（原图超过 3:1、渠道没按 size 出图），圈内和圈外接不起来。
+    if (Math.abs((editedImage.naturalWidth * height) / (editedImage.naturalHeight * width) - 1) > 0.02) throw new Error("修改后的图和原图比例不一致");
+    const createLayer = (layerWidth: number, layerHeight: number) => {
+        const context = Object.assign(document.createElement("canvas"), { width: layerWidth, height: layerHeight }).getContext("2d");
+        if (!context) throw new Error("图片合成失败");
+        context.imageSmoothingQuality = "high";
+        return context;
+    };
+    const draw = (context: CanvasRenderingContext2D, image: CanvasImageSource, operation: GlobalCompositeOperation) => {
+        context.globalCompositeOperation = operation;
+        context.drawImage(image, 0, 0, context.canvas.width, context.canvas.height);
+    };
+    const region = createLayer(width, height);
+    region.fillRect(0, 0, width, height);
+    draw(region, maskImage, "destination-out");
+    // 缩小再放大等于柔化，往上叠两遍：圈内始终全是新图，过渡只落在圈外一小圈。不用 filter: blur，Safari 不支持。
+    const feather = Math.max(width, height) / 128;
+    const soft = createLayer(Math.ceil(width / feather), Math.ceil(height / feather));
+    draw(soft, region.canvas, "source-over");
+    draw(region, soft.canvas, "lighter");
+    draw(region, soft.canvas, "lighter");
+    // 先挖掉再补上，不直接盖：透明背景的图里，圈内改成透明的地方不会露出原来的内容。
+    const result = createLayer(width, height);
+    draw(result, sourceImage, "source-over");
+    draw(result, region.canvas, "destination-out");
+    draw(region, editedImage, "source-in");
+    draw(result, region.canvas, "lighter");
+    return { ...edited, dataUrl: result.canvas.toDataURL("image/png") };
 }
 
 function shouldFetchTaskContentImage(config: AiConfig, imageCount = 1) {
@@ -1429,10 +1478,10 @@ export async function createEditTask(config: AiConfig, prompt: string, reference
     const selectedModel = config.model || config.imageModel;
     const requestConfig = resolveModelRequestConfig(config, selectedModel);
     const n = Math.max(1, Math.min(15, Math.floor(Math.abs(Number(config.count)) || 1)));
-    const requestPrompt = buildImageReferencePromptText(prompt, references);
+    const requestPrompt = buildImageReferencePromptText(mask ? `只修改蒙版透明区域，其他区域保持不变。${prompt}` : prompt, references);
     assertOnline();
+    if (mask && !supportsMaskEdit(config, selectedModel)) throw new Error(`${requestConfig.model} 不支持局部编辑，请换用其他模型`);
     if (requestConfig.apiFormat === "gemini") {
-        if (mask) throw new Error("Gemini 调用格式暂不支持蒙版编辑");
         if (references.length > GEMINI_MAX_REFERENCES) throw new Error(`Gemini 最多支持 ${GEMINI_MAX_REFERENCES} 张参考图，请减少参考图数量`);
         try {
             // 同上：Gemini 没有任务 ID，刷新不可恢复。
@@ -1441,17 +1490,15 @@ export async function createEditTask(config: AiConfig, prompt: string, reference
             throw new Error(readCreateError(error));
         }
     }
-    if (isMidjourneyImageModel(requestConfig)) {
-        if (mask) throw new Error(`${requestConfig.model} 不支持蒙版编辑，请换用其他模型`);
-        if (references.length > MIDJOURNEY_MAX_REFERENCES) throw new Error(`${requestConfig.model} 最多支持 ${MIDJOURNEY_MAX_REFERENCES} 张参考图，请减少参考图数量`);
+    if (isMidjourneyImageModel(requestConfig) && references.length > MIDJOURNEY_MAX_REFERENCES) {
+        throw new Error(`${requestConfig.model} 最多支持 ${MIDJOURNEY_MAX_REFERENCES} 张参考图，请减少参考图数量`);
     }
     // gpt-image-2.5 caps an edit at 9 reference images; say so here rather than let it 400 upstream.
     if (isGptImage25Model(requestConfig) && references.length > GPT_IMAGE_25_MAX_REFERENCES) {
         throw new Error(`${requestConfig.model} 最多支持 ${GPT_IMAGE_25_MAX_REFERENCES} 张参考图，请减少参考图数量`);
     }
-    if (isGeminiQualityTierModel(requestConfig.model)) {
-        if (mask) throw new Error(`${requestConfig.model} 不支持蒙版编辑，请换用其他模型`);
-        if (references.length > GEMINI_QUALITY_TIER_MAX_REFERENCES) throw new Error(`${requestConfig.model} 最多支持 ${GEMINI_QUALITY_TIER_MAX_REFERENCES} 张参考图，请减少参考图数量`);
+    if (isGeminiQualityTierModel(requestConfig.model) && references.length > GEMINI_QUALITY_TIER_MAX_REFERENCES) {
+        throw new Error(`${requestConfig.model} 最多支持 ${GEMINI_QUALITY_TIER_MAX_REFERENCES} 张参考图，请减少参考图数量`);
     }
     try {
         // 怪兽AI、龙虾：OpenAI 原生的 multipart /edits。蒙版编辑的输出比例跟源图走，面板上的比例不管用。
@@ -1515,7 +1562,10 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
 }
 
 export async function requestEdit(config: AiConfig, prompt: string, references: ReferenceImage[], mask?: ReferenceImage, options?: RequestOptions) {
-    return settleImageTask(config, await createEditTask(config, prompt, references, mask, options), options);
+    const images = await settleImageTask(config, await createEditTask(config, prompt, references, mask, options), options);
+    if (!mask) return images;
+    // 出图已经扣费，圈外换不回去也不能把图丢了：留下模型直接出的那张，由页面提示。
+    return Promise.all(images.map((image) => restoreOutsideMask(references[0], image, mask).catch(() => ({ ...image, outsideChanged: true }))));
 }
 
 export async function requestImageQuestion(config: AiConfig, messages: AiTextMessage[], onDelta: (text: string) => void, options?: RequestOptions) {

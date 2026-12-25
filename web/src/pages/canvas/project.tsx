@@ -7,7 +7,7 @@ import { saveAs } from "file-saver";
 import { createEditTask, createGenerationTask, hidesUnusedImageSlots, imageRequestBatches, imageResultSlotCount, pollImageTask, requestEdit, requestGeneration, requestImageQuestion, supportsImageBackground, type ImageGenerationTask } from "@/services/api/image";
 import { requestAudioGeneration, storeGeneratedAudio } from "@/services/api/audio";
 import { requestVideoGeneration, storeGeneratedVideo } from "@/services/api/video";
-import { defaultConfig, selectableModelsByCapability, type AiConfig, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
+import { defaultConfig, type AiConfig, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import { resolveImageUrl, storeGeneratedImage, uploadImage, type UploadedImage } from "@/services/image-storage";
 import { resolveMediaUrl, uploadMediaFile, type UploadedFile } from "@/services/file-storage";
 import { nanoid } from "nanoid";
@@ -101,6 +101,7 @@ const NODE_STATUS_IDLE = "idle" as const;
 const NODE_STATUS_LOADING = "loading" as const;
 const NODE_STATUS_SUCCESS = "success" as const;
 const NODE_STATUS_ERROR = "error" as const;
+const OUTSIDE_CHANGED_MESSAGE = "圈外没能换回原图，这张是模型直接出的，圈外可能也变了";
 const IMAGE_PROMPT_REVERSE_PRESET = `请根据参考图片反推一段适合用于 AI 生图的提示词。
 
 要求：
@@ -1924,19 +1925,19 @@ function InfiniteCanvasPage() {
                 openConfigDialog(true);
                 return;
             }
-            const userPrompt = payload.prompt.trim();
-            const prompt = `只修改蒙版透明区域，其他区域保持不变。${userPrompt}`;
+            const prompt = payload.prompt.trim();
             const childId = nanoid();
             const source = { id: node.id, name: `${node.title || node.id}.png`, type: node.metadata.mimeType || "image/png", dataUrl: node.metadata.content, storageKey: node.metadata.storageKey };
-            const generationMetadata = buildImageGenerationMetadata("edit", generationConfig, 1, [source]);
             setMaskEditNodeId(null);
+            const { storageKey: maskKey } = await uploadImage(payload.maskDataUrl);
+            const generationMetadata = buildImageGenerationMetadata("edit", generationConfig, 1, [source], maskKey);
             setRunningNodeId(childId);
             setNodes((prev) => [
                 ...prev,
                 {
                     id: childId,
                     type: CanvasNodeType.Image,
-                    title: userPrompt.slice(0, 32) || "局部编辑结果",
+                    title: prompt.slice(0, 32) || "局部编辑结果",
                     position: { x: node.position.x + node.width + 96, y: node.position.y },
                     width: node.width,
                     height: node.height,
@@ -1950,9 +1951,10 @@ function InfiniteCanvasPage() {
             const controller = startGenerationRequest(childId, node.id, childId);
             try {
                 const image = await requestEdit(generationConfig, prompt, [source], { id: `${node.id}-mask`, name: "mask.png", type: "image/png", dataUrl: payload.maskDataUrl }, { signal: controller.signal }).then((items) => items[0]);
+                if (image.outsideChanged) message.warning(OUTSIDE_CHANGED_MESSAGE);
                 const uploaded = await storeGeneratedImage(image.dataUrl);
                 const size = fitNodeSize(uploaded.width, uploaded.height, node.width, node.height);
-                setNodes((prev) => prev.map((item) => (item.id === childId ? { ...item, width: size.width, height: size.height, metadata: { ...item.metadata, ...imageMetadata(uploaded), prompt, ...generationMetadata } } : item)));
+                setNodes((prev) => prev.map((item) => (item.id === childId ? { ...item, width: size.width, height: size.height, metadata: { ...item.metadata, prompt, ...generationMetadata, ...imageMetadata(uploaded) } } : item)));
             } catch (error) {
                 if (isGenerationCanceled(error)) return;
                 const errorDetails = error instanceof Error ? error.message : "局部修改失败";
@@ -2636,6 +2638,8 @@ function InfiniteCanvasPage() {
                 return;
             }
             const retryImages = retryReferenceImages || [];
+            const maskKey = savedImageMetadata?.mask?.storageKey;
+            const retryMask = maskKey ? { id: `${node.id}-mask`, name: "mask.png", type: "image/png", dataUrl: await resolveImageUrl(maskKey) } : undefined;
 
             setRunningNodeId(node.id);
             setNodes((prev) => prev.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_LOADING, errorDetails: undefined } } : item)));
@@ -2692,8 +2696,9 @@ function InfiniteCanvasPage() {
                 }
 
                 const image = useReferenceImages
-                    ? await requestEdit(generationConfig, prompt, retryImages, undefined, { signal: controller.signal }).then((items) => items[0])
+                    ? await requestEdit(generationConfig, prompt, retryImages, retryMask, { signal: controller.signal }).then((items) => items[0])
                     : await requestGeneration(generationConfig, prompt, { signal: controller.signal }).then((items) => items[0]);
+                if (image.outsideChanged) message.warning(OUTSIDE_CHANGED_MESSAGE);
                 const uploadedImage = await storeGeneratedImage(image.dataUrl);
                 const imageConfig = NODE_DEFAULT_SIZE[CanvasNodeType.Image];
                 const imageSize = fitNodeSize(uploadedImage.width, uploadedImage.height, imageConfig.width, imageConfig.height);
@@ -2970,7 +2975,11 @@ function InfiniteCanvasPage() {
                                         mentionReferences={mentionReferencesByNodeId.get(panelNode.id) || []}
                                         onPromptChange={handleNodePromptChange}
                                         onConfigChange={handleConfigNodeChange}
-                                        onGenerate={handleGenerateNode}
+                                        onGenerate={(nodeId, mode, prompt, config) => {
+                                            // 失败的局部编辑要带着圈选范围重来，走普通生成会把整张图重画。
+                                            if (panelNode.metadata?.mask) void handleRetryNode({ ...panelNode, metadata: { ...panelNode.metadata, prompt } });
+                                            else void handleGenerateNode(nodeId, mode, prompt, config);
+                                        }}
                                         onStop={confirmStopGeneration}
                                         onImageSettingsOpenChange={(open) => {
                                             setNodeImageSettingsOpen(open);
@@ -3127,7 +3136,7 @@ function InfiniteCanvasPage() {
                 {cropNode?.metadata?.content ? <CanvasNodeCropDialog dataUrl={cropNode.metadata.content} open={Boolean(cropNode)} onClose={() => setCropNodeId(null)} onConfirm={(crop) => void cropImageNode(cropNode!, crop)} /> : null}
 
                 {maskEditNode?.metadata?.content ? (
-                    <CanvasNodeMaskEditDialog dataUrl={maskEditNode.metadata.content} open={Boolean(maskEditNode)} models={selectableModelsByCapability(effectiveConfig, "image")} defaultModel={maskEditNode.metadata?.model || effectiveConfig.imageModel || effectiveConfig.model} onClose={() => setMaskEditNodeId(null)} onConfirm={(payload) => void maskEditImageNode(maskEditNode!, payload)} />
+                    <CanvasNodeMaskEditDialog dataUrl={maskEditNode.metadata.content} open={Boolean(maskEditNode)} sourceModel={maskEditNode.metadata?.model} onClose={() => setMaskEditNodeId(null)} onConfirm={(payload) => void maskEditImageNode(maskEditNode!, payload)} />
                 ) : null}
 
                 {splitNode?.metadata?.content ? <CanvasNodeSplitDialog dataUrl={splitNode.metadata.content} open={Boolean(splitNode)} onClose={() => setSplitNodeId(null)} onConfirm={(params) => void splitImageNode(splitNode!, params)} /> : null}
@@ -3409,7 +3418,7 @@ function audioExtension(mimeType?: string) {
 
 // pendingTask 在这里清掉，一处覆盖所有出图成功的写入路径。
 function imageMetadata(image: UploadedImage): CanvasNodeMetadata {
-    return { content: image.url, storageKey: image.storageKey, status: "success", naturalWidth: image.width, naturalHeight: image.height, bytes: image.bytes, mimeType: image.mimeType, pendingTask: undefined };
+    return { content: image.url, storageKey: image.storageKey, status: "success", naturalWidth: image.width, naturalHeight: image.height, bytes: image.bytes, mimeType: image.mimeType, pendingTask: undefined, mask: undefined };
 }
 
 function videoMetadata(video: UploadedFile): CanvasNodeMetadata {
@@ -3420,7 +3429,7 @@ function audioMetadata(audio: UploadedFile): CanvasNodeMetadata {
     return { content: audio.url, storageKey: audio.storageKey, status: "success", bytes: audio.bytes, mimeType: audio.mimeType || "audio/mpeg", durationMs: audio.durationMs };
 }
 
-function buildImageGenerationMetadata(type: CanvasImageGenerationType, config: AiConfig, count: number, references: ReferenceImage[]): CanvasNodeMetadata {
+function buildImageGenerationMetadata(type: CanvasImageGenerationType, config: AiConfig, count: number, references: ReferenceImage[], maskKey?: string): CanvasNodeMetadata {
     return {
         generationType: type,
         model: config.model,
@@ -3434,6 +3443,8 @@ function buildImageGenerationMetadata(type: CanvasImageGenerationType, config: A
         imageLayers: config.imageLayers,
         count,
         references: references.map(referenceUrl).filter((url): url is string => Boolean(url)),
+        // 不是局部编辑也要写上 undefined：失败的节点可能被原地拿去普通生成，旧的圈选范围不能留着。
+        mask: maskKey ? { storageKey: maskKey } : undefined,
     };
 }
 
