@@ -25,7 +25,6 @@
 ## 项目进度
 
 - [更新日志](/docs/progress/changelog)
-- [待测试](/docs/progress/pending-test)
 - [TODO](/docs/progress/todo)
 
 ## 说明

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-本文档用于约束本项目中的 AI / 自动化开发行为。开发时优先遵循本文件，其次遵循用户当前消息。
+本文档用于约束本项目中的 AI / 自动化开发行为。开发时优先遵循本文件，其次遵循用户当前消息。本机有 `AGENTS.local.md` 时先读它，里面是不进仓库的说明，和本文件冲突时以它为准。
 
 ## 基本原则
 
@@ -8,8 +8,8 @@
 - 写代码保持最少行数，能简单实现就不要引入复杂抽象。
 - 标准格式、协议、解析、压缩、加密、日期等通用能力优先使用成熟稳定的库，不要手写底层实现，除非用户明确要求或项目已有实现必须沿用。
 - 不要为了“兼容更多场景”写大量分支，只实现当前明确需要的功能。
-- 项目尚未上线，不需要兼容旧数据；表结构或字段调整时直接按新设计修改，不写旧字段兼容、数据迁移兜底或删除旧表的清理逻辑，除非用户明确要求。
-- 每次写完代码，不需要检查语法，不需要执行构建，用户会自己做。
+- 表结构或字段调整时直接按新设计修改，不写旧字段兼容、数据迁移兜底或删除旧表的清理逻辑，除非用户明确要求。本机存储的键名是例外，见「项目注意事项」。
+- 格式检查、测试和构建由 CI 跑（`.github/workflows/ci.yml`）。改了 `functions/` 里的接口或发给模型的请求参数，要同步改 `web/tests/` 里的测试。
 - 不要改无关文件，不要顺手重构。
 - 如果工作区已有用户改动，不要回滚，不要覆盖；只在必要范围内追加修改。
 
@@ -21,14 +21,12 @@
 
 ## 后端规范
 
-- 后端使用 Go + Gin + GORM。
-- `handler/` 只处理 HTTP 入参、调用 service、返回 `OK` / `Fail`。
-- `service/` 放业务逻辑、默认值、校验、时间、ID、鉴权等处理。
-- `repository/` 只做数据库访问和 GORM 查询。
-- `model/` 只定义数据结构、枚举和简单模型方法。
-- 列表接口优先沿用 `model.Query`、`Normalize`、分页和标签筛选方式。
-- 业务接口保持 `{ code, data, msg }` 的响应结构。
-- 新增数据表时同步更新 `docs/backend-database.md`。
+- 后端是 Cloudflare Pages Functions（JavaScript）加 D1、R2，没有常驻服务。Docker、Render 和本地 `npm run dev` 都只有静态前端。
+- `functions/` 按路由放文件，处理入参、权限和返回；多个接口共用的会话、口令哈希和 D1 读写放 `functions-shared/`，不要放进 `functions/`，否则会被当成路由。
+- 返回统一用 `functions-shared/auth.js` 的 `json()`：成功直接返回数据，失败返回 `{ error: "中文提示" }` 和对应的状态码。
+- 数据表首次访问时自动创建（`CREATE TABLE IF NOT EXISTS`），不写迁移脚本；SQL 参数一律用 `bind()`。
+- 没有绑定 D1、R2 或没配密钥时，对应功能要自动关闭，不能影响静态部署。
+- 新增数据表、绑定或环境变量时，在本文件对应的功能章节写明字段和配置方法。
 
 ## 前端规范
 
@@ -43,11 +41,11 @@
 - 画布页面放在 `web/src/pages/canvas/`，画布组件放在 `web/src/components/canvas/`，画布状态放在 `web/src/stores/canvas/`，画布工具函数放在 `web/src/lib/canvas/`。
 - 页面按目录组织，例如 `web/src/pages/image/index.tsx`；页面里只有一个主业务组件时直接写在对应页面入口中，不要单独拆 `Manager` 组件再传一堆 props。
 - 不要新增只做简单转发的组件，例如只 `return <X>{children}</X>` 或只换个名字透传 props；直接在使用处使用真实组件或把逻辑写进当前文件。
-- 页面私有 hook 放在对应页面目录下，例如 `admin/assets/use-admin-assets.ts`；只有多个页面真实复用的 hook 才放到外层 `hooks/`。
-- 管理后台页面私有组件放到各自页面目录的 `components/` 下，例如 `admin/assets/components/`、`admin/prompts/components/`；不要为了单页面使用放到 `admin/components/` 共享目录。
+- 页面私有 hook 放在对应页面目录下，例如 `web/src/pages/canvas/use-demo-canvas-menu.tsx`；只有多个页面真实复用的 hook 才放到外层 `hooks/`。
+- 页面私有组件放到各自页面目录的 `components/` 下，例如 `web/src/pages/admin/components/`；不要为了单页面使用放到全局的 `web/src/components/`。
 - 管理后台主题、背景、卡片阴影、表格配色等统一在 `web/src/lib/app-theme.ts`、`AppProviders` 或必要的全局 CSS 作用域中配置；页面私有组件不要自己写 `dark ? ...` 主题分支。
 - 组件优先使用函数组件和现有 hooks，不新增大型状态管理方案。
-- UI 图标优先使用 `lucide-react` 或项目已经使用的 Ant Design 图标。
+- UI 图标使用 `lucide-react`。
 - 页面文案保持中文。
 - 不要在组件里堆太多无关逻辑；复杂逻辑优先抽成同目录工具函数或小组件。
 - 样式优先由组件自己管理；组件私有样式优先使用 Tailwind className 或少量内联 style，不要为单个组件新增大量全局 CSS。
@@ -67,16 +65,14 @@
 
 ## 文档规范
 
-- README 保持简洁，只放项目介绍、核心功能、快速开始和文档入口。
+- README 保持简洁，只放项目介绍、功能、安装、使用、部署和文档入口。
 - `docs/index.md` 放给 AI 使用的文档索引，不要再放到 `docs/content/docs/` 内容目录里。
 - 详细功能介绍写到 `docs/content/docs/overview/features.mdx`。
 - 后续待办写到 `docs/content/docs/progress/todo.mdx`。
-- 已实现但还需要用户测试确认的事项写到 `docs/content/docs/progress/pending-test.mdx`。
-- `docs/content/docs/progress/pending-test.mdx` 用来记录这个版本实际做了哪些可测试变更；`CHANGELOG.md` 的 `Unreleased` 只保留对这些变更的版本级归纳，避免逐条照搬实现细节。
-- 每次 todo 事项完成后，先从 `docs/content/docs/progress/todo.mdx` 移到 `docs/content/docs/progress/pending-test.mdx`，不要直接写进正式功能说明；用户确认测试通过后再更新 `docs/content/docs/overview/features.mdx`。
-- 每次任务完成前，都要根据实际变更检查并更新 `docs/content/docs/progress/todo.mdx` 和 `docs/content/docs/progress/pending-test.mdx`；如果功能或待办没有变化，也要确认无需修改。
-- 接口响应规则写到 `docs/content/docs/backend/api-response.mdx`。
-- 数据库结构写到 `docs/content/docs/backend/backend-database.mdx`。
+- 已实现但还需要人工确认的事项写到本机的 `pending-test.local.md`（不进仓库），确认通过后再更新 `docs/content/docs/overview/features.mdx`。
+- `CHANGELOG.md` 的 `Unreleased` 只写对使用者有影响的改动，避免逐条照搬实现细节。
+- todo 事项完成后，从 `docs/content/docs/progress/todo.mdx` 移到 `pending-test.local.md`，不要直接写进正式功能说明。
+- 每次任务完成前，都要根据实际变更检查并更新 `CHANGELOG.md`、`todo.mdx` 和 `pending-test.local.md`；如果没有变化，也要确认无需修改。
 - 文档不要写过期日期；除非用户明确要求记录具体时间。
 - 站内「使用指南」（`/guide`，右上角书本图标，新标签页打开）的正文在 `web/src/pages/guide/guide.md`，面向站点用户，只讲图片模型的用法和参数含义。**改了图片模型的参数行为（比例、画质、背景、参考图上限、Midjourney 规则等）必须同步更新这份指南**，参数说明以代码实际发出的请求为准，不照抄模型官方文档。
 - 指南里二级、三级标题的文字就是锚点 id（如 `/guide#背景`），改标题会让已有的深链接失效。
@@ -84,10 +80,10 @@
 ## 发版本流程
 
 - 发版本时，先把 `CHANGELOG.md` 的 `Unreleased` 变更整理成新的版本记录，并保留空的 `Unreleased` 标题。
-- 按当前版本号提升一个版本，更新根目录 `VERSION`。
+- 按当前版本号提升一个版本，更新根目录 `VERSION` 和 `web/package.json` 里的 `version`。
 - 将当前未提交的代码全部提交到 Git。
 - 提交完成后，给当前提交打最新版本号对应的 tag，例如 `v0.0.5`。
-- 发版本流程中不要执行编译、测试或构建，除非用户明确要求。
+- 发版本时不用在本地重复跑测试和构建，以 CI 的结果为准。
 
 ## 线上部署方式
 
@@ -135,7 +131,7 @@ CLOUDFLARE_ACCOUNT_ID=<账号 ID> npx wrangler pages deploy web/dist --project-n
 
 线上 D1 库是 `lehua-canvas-auth`，在 Pages 生产环境绑成 `DB`，三个 Secret 也都在生产环境。**preview 环境没有门禁**，不要拿 preview URL 放真实数据。
 
-**开关就是 `AUTH_SESSION_SECRET`**：没配这个变量，中间件直接放行，本地 `bun run dev`、Docker、Render 都保持原样。
+**开关就是 `AUTH_SESSION_SECRET`**：没配这个变量，中间件直接放行，本地 `npm run dev`、Docker、Render 都保持原样。
 
 一次性配置（Cloudflare Dashboard）：
 
@@ -301,4 +297,3 @@ D1 表 `demo_logs`（和 `users` 同库，按需自建）：`id`（就是管理�
 - 当前 AI API Key 存在浏览器本地，并由前端直接请求 OpenAI 兼容接口；涉及安全说明时要写清楚。例外有两个：体验账号的 Key 存在服务端 D1，请求经 `/api/relay` 代发；龙虾（`api.longxiadev.store`）不放行浏览器跨域，所有人的龙虾请求都经 `/api/relay` 转发，Key 随请求经过本站、不保存。
 - 再遇到不放行浏览器跨域的渠道（`OPTIONS` 预检 403、没有 `Access-Control-Allow-Origin`）时，要同时改三处：`use-config-store.ts` 的 `buildApiUrl` 地址改写、`functions/api/relay/[[path]].js` 的 `PASS_THROUGH_HOSTS`、`web/vite.config.ts` 的 dev proxy。对方开了跨域就把这三处删掉，改回直连。
 - 登录门禁只决定谁能进站，不保存任何用户设置；跟着账号走的只有生图工作台的生成记录，文档里不要写成"账号系统"或暗示配置、画布、素材会跟着账号走。体验账号的渠道配置是管理员统一设置的，不是用户设置。
-- Docker 静态资源路径目前仍是待办项，文档中不要过度承诺生产部署已经完全验证。

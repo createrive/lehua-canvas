@@ -11,8 +11,8 @@ description: 前端优先的本地开发方式
 
 ```bash
 cd web
-bun install
-bun run dev
+npm install
+npm run dev
 ```
 
 前端默认访问：
@@ -25,16 +25,31 @@ http://localhost:3000
 
 打开右上角配置弹窗，填写自己的 `Base URL`、`API Key` 和模型名。第三方提示词和 WebDAV 都由浏览器前端直连。
 
-## 3. 启动文档站
+## 3. 测试和构建
+
+在 `web` 目录执行：
+
+```bash
+npm test
+npm run format:check
+npm run lint
+npm run build
+```
+
+测试在 `web/tests/`：`functions/` 覆盖登录、用户管理、体验账号、请求转发和生图记录同步，其余的覆盖各渠道的出图请求和画布操作。CI 会跑同样的命令，另外构建文档站、本地 Agent 和 Docker 镜像。
+
+## 4. 启动文档站
 
 如果需要单独调整文档站，在 `docs` 目录执行：
 
 ```bash
-bun run dev
+npm install
+npm run dev
 ```
 
 ## 常见场景
 
 - 改画布、页面和交互：主要看 `web/`
 - 改提示词缓存：主要看 `web/src/services/api/prompts.ts`
+- 改登录、同步和请求转发：主要看 `functions/` 和 `functions-shared/`
 - 改文档站内容：主要看 `docs/content/docs/`

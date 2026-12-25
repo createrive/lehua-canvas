@@ -1,5 +1,7 @@
 # 乐画
 
+[![CI](https://github.com/createrive/lehua-canvas/actions/workflows/ci.yml/badge.svg)](https://github.com/createrive/lehua-canvas/actions/workflows/ci.yml)
+
 AI 生图工作台。写一句描述就能出图，再把结果摆上画布，对比方案、局部修改、接着迭代。
 
 ![乐画的画布](docs/public/canvas.webp)
@@ -17,7 +19,7 @@ AI 生图工作台。写一句描述就能出图，再把结果摆上画布，�
 
 ## 环境要求
 
-- Node.js 20.19 以上（22 系列需要 22.12 以上）
+- Node.js 22.13 以上
 - 图像模型接口的 Base URL 和 API Key（OpenAI 兼容格式或 Gemini 格式）。没有 Key 也能启动，只是不能生成
 
 ## 安装和启动
@@ -109,13 +111,26 @@ npx wrangler pages deploy web/dist --project-name <项目名>
 ## 项目结构
 
 ```text
-web/                前端，Vite + React + TypeScript
+web/                前端，Vite + React + TypeScript；测试在 web/tests/
 functions/          Cloudflare Pages Functions：登录、图床、同步、请求转发
 functions-shared/   Functions 共用的代码
 canvas-agent/       本地 Agent
 docs/               文档站
 scripts/            首页图片、分享图和宣传片的制作脚本
 ```
+
+## 开发
+
+在 `web` 目录运行：
+
+```bash
+npm test                # 跑测试
+npm run format:check    # 检查格式
+npm run lint            # 静态检查
+npm run build           # 检查类型并构建
+```
+
+提交代码前先看[参与开发](CONTRIBUTING.md)。
 
 ## 文档
 

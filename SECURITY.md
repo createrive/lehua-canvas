@@ -1,62 +1,32 @@
-# Security Policy
+# 安全说明
 
-## Supported Versions
+修复只提交到 `main` 分支。
 
-lehua-canvas is in active development. Security fixes are accepted for the
-`main` branch and the latest tagged release. Older versions may be handled on a
-best-effort basis.
+## 报告漏洞
 
-## Reporting a Vulnerability
+请不要在公开的 Issue 里写漏洞细节、密钥或带敏感信息的截图。
 
-Please do not open a public issue with exploit details, credentials, private
-API keys, proof-of-concept code, or screenshots that reveal sensitive data.
+1. 仓库的 Security 页面如果有「Report a vulnerability」按钮，用它私下提交。
+2. 没有这个按钮，就提一个 Issue 说明需要私下联系，不写技术细节。
 
-Preferred reporting channels:
+报告里请写清楚：
 
-1. Use GitHub private vulnerability reporting or a GitHub Security Advisory for
-   this repository, if available.
-2. If a private GitHub report is not available, open a public issue that asks for a
-   private contact channel and does not include technical exploit details.
+- 哪个版本或提交，怎么部署的（本地、Docker、Cloudflare Pages）
+- 怎么复现，会造成什么影响
+- 相关日志或截图，先去掉 API Key
 
-Please include:
+一般 7 天内回复，修好之后再公开细节。
 
-- Affected version, commit, branch, or deployment mode.
-- Clear reproduction steps.
-- Impact and attack scenario.
-- Any relevant logs, screenshots, or proof of concept, with secrets removed.
-- Whether the issue affects local-only usage, hosted deployments, browser
-  storage, WebDAV sync, AI provider configuration, or API proxy behavior.
+## 范围
 
-## Scope
+属于这里的问题：
 
-Examples of in-scope reports:
+- 网页里的脚本注入，或本机保存的 API Key、画布数据被泄露
+- 登录门禁、体验账号、生图记录同步的越权访问
+- 导入导出、WebDAV 同步、图片代理和请求转发的不安全处理
 
-- Cross-site scripting or token exfiltration in the web app.
-- Exposure of locally stored API keys or synced canvas data caused by project
-  code.
-- Unsafe file handling, import/export behavior, or WebDAV proxy behavior.
-- Authentication, authorization, or access-control flaws in project-managed
-  features.
-- Supply-chain issues that are exploitable through this repository's shipped
-  code or default configuration.
+不属于这里的问题：
 
-Examples that are usually out of scope:
-
-- Vulnerabilities in third-party AI providers, model APIs, hosting platforms,
-  or browser extensions outside this repository.
-- Compromise of a user's own API key outside the app.
-- Denial-of-service reports that require unrealistic traffic volume or physical
-  access to the user's device.
-- Missing security headers without a demonstrated exploit path.
-- Social engineering, phishing, spam, or account recovery requests.
-- Dependency reports without a practical impact on this project.
-
-## Disclosure
-
-The maintainers aim to acknowledge valid reports within 7 days and coordinate a
-fix before public disclosure. Response and fix timelines are best effort for
-this community project.
-
-Please allow time for investigation and remediation before publishing details.
-Credit will be given on request unless you prefer to remain anonymous.
-
+- 模型服务商、托管平台和浏览器扩展自身的漏洞
+- 在本站之外泄露的 API Key
+- 没有实际影响的依赖告警

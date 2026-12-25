@@ -17,8 +17,8 @@ backup-before-*.patch
 # Claude Code 本机工具授权名单，含本机路径，不进仓库
 .claude/settings.local.json
 
-# 本机私有说明：账号 ID、库 ID、推送方式
-AGENTS.local.md
+# 本机私有说明：账号 ID、库 ID、推送方式、人工测试清单
+*.local.md
 
 # AI 开发工具的第三方技能包，装在本机，不进仓库
 .agents/
